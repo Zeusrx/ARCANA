@@ -27,15 +27,32 @@ set_rates(){
   setv $LIT/schedutil/down_rate_limit_us $2
 }
 
+set_gpu(){
+  setv $GPU/min_freq 257000000
+  setv $GPU/max_freq $2
+  setv $GPU/min_freq $1
+}
+
+bus_perf(){
+  for n in "soc:qcom,cpubw" "soc:qcom,llccbw" "soc:qcom,mincpubw" "soc:qcom,kgsl-busmon" "soc:qcom,memlat-cpu0" "soc:qcom,memlat-cpu4"; do
+    setv "/sys/class/devfreq/$n/governor" performance
+  done
+}
+
+bus_stock(){
+  for n in "soc:qcom,cpubw" "soc:qcom,llccbw" "soc:qcom,mincpubw"; do
+    setv "/sys/class/devfreq/$n/governor" bw_hwmon
+  done
+  setv "/sys/class/devfreq/soc:qcom,kgsl-busmon/governor" msm-adreno-tz
+  setv "/sys/class/devfreq/soc:qcom,memlat-cpu0/governor" mem_latency
+  setv "/sys/class/devfreq/soc:qcom,memlat-cpu4/governor" mem_latency
+}
+
 gpu_standby_off(){
-  setv $KGSL/force_clk_on 0
   setv $KGSL/force_bus_on 0
-  setv $KGSL/force_rail_on 0
   setv $KGSL/bus_split 1
   setv $GPU/governor msm-adreno-tz
-  for d in /sys/class/devfreq/*bus* /sys/class/devfreq/*llcc* /sys/class/devfreq/*memlat*; do
-    chmod 644 "$d/governor" 2>/dev/null; echo simple_ondemand > "$d/governor" 2>/dev/null
-  done
+  bus_stock
   setv /dev/cpuset/top-app/cpus 0-7
 }
 
@@ -46,8 +63,7 @@ balance)
   setv $BIG/scaling_governor schedutil
   setv $LIT/scaling_governor schedutil
   set_rates 4000 1000
-  setv $GPU/min_freq 257000000
-  setv $GPU/max_freq 430000000
+  set_gpu 257000000 430000000
   setv /proc/sys/vm/swappiness 60
   setv /proc/sys/vm/vfs_cache_pressure 100
   show_info
@@ -59,8 +75,7 @@ performance)
   setv $BIG/scaling_governor schedutil
   setv $LIT/scaling_governor schedutil
   set_rates 500 20000
-  setv $GPU/min_freq 430000000
-  setv $GPU/max_freq 647000000
+  set_gpu 430000000 647000000
   setv /proc/sys/vm/swappiness 30
   setv /proc/sys/vm/vfs_cache_pressure 75
   show_info
@@ -74,49 +89,44 @@ gaming)
   setv $BIG/scaling_governor performance
   setv $LIT/scaling_governor performance
   setv $GPU/governor performance
-  setv $GPU/min_freq 585600000
-  setv $GPU/max_freq 710400000
-  setv $KGSL/force_clk_on 1
+  set_gpu 585600000 710400000
   setv $KGSL/force_bus_on 1
-  setv $KGSL/force_rail_on 1
   setv $KGSL/bus_split 0
-  for d in /sys/class/devfreq/*bus* /sys/class/devfreq/*llcc* /sys/class/devfreq/*memlat*; do
-    chmod 644 "$d/governor" 2>/dev/null; echo performance > "$d/governor" 2>/dev/null
-  done
+  bus_perf
   setv /dev/cpuset/top-app/cpus 4-7
   setv /proc/sys/vm/swappiness 10
   setv /proc/sys/vm/vfs_cache_pressure 50
   (
+    STATE=""
     while true; do
-      T=$(cat /sys/class/thermal/thermal_zone0/temp)
+      T=$(cat /sys/class/thermal/thermal_zone23/temp)
       [ "$T" -gt 1000 ] && T=$((T/1000))
-      CUR=$(cat $BIG/scaling_governor)
-      if [ "$T" -ge 76 ]; then
-        if [ "$CUR" != "schedutil" ]; then
+      if [ "$T" -ge 82 ]; then NEW=hot
+      elif [ "$T" -ge 76 ]; then NEW=warm
+      else NEW=cool; fi
+      if [ "$NEW" != "$STATE" ]; then
+        STATE=$NEW
+        if [ "$NEW" = "hot" ]; then
           echo schedutil > $BIG/scaling_governor
           echo schedutil > $LIT/scaling_governor
           echo 4000 > $BIG/schedutil/up_rate_limit_us
           echo 1000 > $BIG/schedutil/down_rate_limit_us
           echo 4000 > $LIT/schedutil/up_rate_limit_us
           echo 1000 > $LIT/schedutil/down_rate_limit_us
-        fi
-        echo 647000000 > $GPU/max_freq
-      elif [ "$T" -ge 72 ]; then
-        if [ "$CUR" != "schedutil" ]; then
+          echo 647000000 > $GPU/max_freq
+        elif [ "$NEW" = "warm" ]; then
           echo schedutil > $BIG/scaling_governor
           echo schedutil > $LIT/scaling_governor
           echo 500 > $BIG/schedutil/up_rate_limit_us
           echo 20000 > $BIG/schedutil/down_rate_limit_us
           echo 500 > $LIT/schedutil/up_rate_limit_us
           echo 20000 > $LIT/schedutil/down_rate_limit_us
-        fi
-        echo 710400000 > $GPU/max_freq
-      else
-        if [ "$CUR" != "performance" ]; then
+          echo 710400000 > $GPU/max_freq
+        else
           echo performance > $BIG/scaling_governor
           echo performance > $LIT/scaling_governor
+          echo 710400000 > $GPU/max_freq
         fi
-        echo 710400000 > $GPU/max_freq
       fi
       sleep 3
     done
