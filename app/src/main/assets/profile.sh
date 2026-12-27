@@ -61,15 +61,13 @@ status)
   GOV=$(cat $BIG/scaling_governor)
   T=$(cat /sys/class/thermal/thermal_zone23/temp)
   [ "$T" -gt 1000 ] && T=$((T/1000))
-  if kill -0 $(cat /data/local/tmp/arcana.pid 2>/dev/null) 2>/dev/null; then W=hidup; else W=mati; fi
+  if [ -f /data/local/tmp/arcana.pid ] && kill -0 $(cat /data/local/tmp/arcana.pid) 2>/dev/null; then W=hidup; else W=mati; fi
   if [ "$W" = "hidup" ] && [ "$GOV" = "performance" ]; then
-    echo "GAMING AKTIF"
-  elif [ "$W" = "hidup" ] && [ "$T" -ge 82 ]; then
+    echo "GAMING AKTIF ${T}C"
+  elif [ "$W" = "hidup" ] && [ "$T" -ge 88 ]; then
     echo "GAMING - HOT ${T}C, watcher nurunin"
-  elif [ "$W" = "hidup" ] && [ "$T" -ge 76 ]; then
-    echo "GAMING - WARM ${T}C, watcher kerja"
   elif [ "$W" = "hidup" ]; then
-    echo "GAMING - transisi ${T}C"
+    echo "GAMING - watcher hidup ${T}C gov $GOV"
   else
     echo "WATCHER MATI - GOV $GOV"
   fi
@@ -100,6 +98,7 @@ performance)
   ;;
 gaming)
   stop_watcher
+  > /storage/emulated/0/arcana.log
   setv $BIG/scaling_governor schedutil
   setv $LIT/scaling_governor schedutil
   set_rates 500 20000
@@ -113,43 +112,33 @@ gaming)
   setv /dev/cpuset/top-app/cpus 4-7
   setv /proc/sys/vm/swappiness 10
   setv /proc/sys/vm/vfs_cache_pressure 50
-  (
-    STATE=""
+  nohup sh -c '
+    trap "" HUP
+    BIG=/sys/devices/system/cpu/cpufreq/policy4
+    LIT=/sys/devices/system/cpu/cpufreq/policy0
+    GPU=/sys/class/kgsl/kgsl-3d0/devfreq
     while true; do
       T=$(cat /sys/class/thermal/thermal_zone23/temp)
       [ "$T" -gt 1000 ] && T=$((T/1000))
-      if [ "$T" -ge 82 ]; then NEW=hot
-      elif [ "$T" -ge 76 ]; then NEW=warm
-      else NEW=cool; fi
-      if [ "$NEW" != "$STATE" ]; then
-        STATE=$NEW
-        if [ "$NEW" = "hot" ]; then
-          echo schedutil > $BIG/scaling_governor
-          echo schedutil > $LIT/scaling_governor
-          echo 4000 > $BIG/schedutil/up_rate_limit_us
-          echo 1000 > $BIG/schedutil/down_rate_limit_us
-          echo 4000 > $LIT/schedutil/up_rate_limit_us
-          echo 1000 > $LIT/schedutil/down_rate_limit_us
-          echo 647000000 > $GPU/max_freq
-        elif [ "$NEW" = "warm" ]; then
-          echo schedutil > $BIG/scaling_governor
-          echo schedutil > $LIT/scaling_governor
-          echo 500 > $BIG/schedutil/up_rate_limit_us
-          echo 20000 > $BIG/schedutil/down_rate_limit_us
-          echo 500 > $LIT/schedutil/up_rate_limit_us
-          echo 20000 > $LIT/schedutil/down_rate_limit_us
-          echo 710400000 > $GPU/max_freq
-        else
-          echo performance > $BIG/scaling_governor
-          echo performance > $LIT/scaling_governor
-          echo 710400000 > $GPU/max_freq
-        fi
+      if [ "$T" -ge 88 ]; then
+        echo schedutil > $BIG/scaling_governor
+        echo schedutil > $LIT/scaling_governor
+        echo 500 > $BIG/schedutil/up_rate_limit_us
+        echo 20000 > $BIG/schedutil/down_rate_limit_us
+        echo 500 > $LIT/schedutil/up_rate_limit_us
+        echo 20000 > $LIT/schedutil/down_rate_limit_us
+        echo 647000000 > $GPU/max_freq
+      else
+        echo performance > $BIG/scaling_governor
+        echo performance > $LIT/scaling_governor
+        echo 710400000 > $GPU/max_freq
       fi
+      echo "$(date +%H:%M:%S) T=$T gov=$(cat $BIG/scaling_governor) cpu=$(cat $BIG/scaling_cur_freq) max=$(cat $BIG/scaling_max_freq) gpu=$(cat $GPU/cur_freq) gpugov=$(cat $GPU/governor)" >> /storage/emulated/0/arcana.log
       sleep 3
     done
-  ) &
+  ' >/dev/null 2>&1 &
   echo $! > /data/local/tmp/arcana.pid
   show_info
-  echo "Mode GAMING aktif"
+  echo "Mode GAMING aktif, watcher PID $(cat /data/local/tmp/arcana.pid)"
   ;;
 esac
