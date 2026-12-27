@@ -57,6 +57,23 @@ gpu_standby_off(){
 }
 
 case "$MODE" in
+status)
+  GOV=$(cat $BIG/scaling_governor)
+  T=$(cat /sys/class/thermal/thermal_zone23/temp)
+  [ "$T" -gt 1000 ] && T=$((T/1000))
+  if kill -0 $(cat /data/local/tmp/arcana.pid 2>/dev/null) 2>/dev/null; then W=hidup; else W=mati; fi
+  if [ "$W" = "hidup" ] && [ "$GOV" = "performance" ]; then
+    echo "GAMING AKTIF"
+  elif [ "$W" = "hidup" ] && [ "$T" -ge 82 ]; then
+    echo "GAMING - HOT ${T}C, watcher nurunin"
+  elif [ "$W" = "hidup" ] && [ "$T" -ge 76 ]; then
+    echo "GAMING - WARM ${T}C, watcher kerja"
+  elif [ "$W" = "hidup" ]; then
+    echo "GAMING - transisi ${T}C"
+  else
+    echo "WATCHER MATI - GOV $GOV"
+  fi
+  ;;
 balance)
   stop_watcher
   gpu_standby_off
