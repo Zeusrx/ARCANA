@@ -5,7 +5,7 @@ LIT=/sys/devices/system/cpu/cpufreq/policy0
 GPU=/sys/class/kgsl/kgsl-3d0/devfreq
 KGSL=/sys/class/kgsl/kgsl-3d0
 
-setv(){ [ -w "$1" ] && echo "$2" > "$1" 2>/dev/null; }
+setv(){ chmod 644 "$1" 2>/dev/null; echo "$2" > "$1" 2>/dev/null; }
 
 stop_watcher(){
   [ -f /data/local/tmp/arcana.pid ] && kill $(cat /data/local/tmp/arcana.pid) 2>/dev/null
@@ -19,7 +19,7 @@ gpu_standby_off(){
   setv $KGSL/bus_split 1
   setv $GPU/governor msm-adreno-tz
   for d in /sys/class/devfreq/*bus* /sys/class/devfreq/*llcc* /sys/class/devfreq/*memlat*; do
-    [ -w "$d/governor" ] && echo simple_ondemand > "$d/governor" 2>/dev/null
+    chmod 644 "$d/governor" 2>/dev/null; echo simple_ondemand > "$d/governor" 2>/dev/null
   done
   setv /dev/cpuset/top-app/cpus 0-7
 }
@@ -71,7 +71,7 @@ gaming)
   setv $KGSL/force_rail_on 1
   setv $KGSL/bus_split 0
   for d in /sys/class/devfreq/*bus* /sys/class/devfreq/*llcc* /sys/class/devfreq/*memlat*; do
-    [ -w "$d/governor" ] && echo performance > "$d/governor" 2>/dev/null
+    chmod 644 "$d/governor" 2>/dev/null; echo performance > "$d/governor" 2>/dev/null
   done
   setv /dev/cpuset/top-app/cpus 4-7
   setv /proc/sys/vm/swappiness 10
