@@ -12,6 +12,14 @@ stop_watcher(){
   rm -f /data/local/tmp/arcana.pid
 }
 
+show_info(){
+  echo "CPU big: $(cat $BIG/scaling_min_freq) - $(cat $BIG/scaling_max_freq)"
+  echo "Governor: $(cat $BIG/scaling_governor)"
+  echo "GPU: $(cat $GPU/min_freq) - $(cat $GPU/max_freq) ($(cat $GPU/governor))"
+  echo "top-app cpus: $(cat /dev/cpuset/top-app/cpus)"
+  echo "swappiness: $(cat /proc/sys/vm/swappiness)"
+}
+
 gpu_standby_off(){
   setv $KGSL/force_clk_on 0
   setv $KGSL/force_bus_on 0
@@ -30,22 +38,23 @@ balance)
   gpu_standby_off
   setv $BIG/scaling_governor schedutil
   setv $BIG/scaling_min_freq 825600
-  setv $BIG/scaling_max_freq 1996800
+  setv $BIG/scaling_max_freq 2092800
   setv $LIT/scaling_governor schedutil
   setv $LIT/scaling_min_freq 300000
-  setv $LIT/scaling_max_freq 1478400
+  setv $LIT/scaling_max_freq 1420800
   setv $GPU/min_freq 257000000
   setv $GPU/max_freq 430000000
   setv /proc/sys/vm/swappiness 60
   setv /proc/sys/vm/vfs_cache_pressure 100
-  echo "BALANCE aktif bre, adem buat harian"
+  show_info
+  echo "Mode BALANCE aktif"
   ;;
 performance)
   stop_watcher
   gpu_standby_off
   setv $BIG/scaling_governor performance
   setv $BIG/scaling_min_freq 1209600
-  setv $BIG/scaling_max_freq 2476800
+  setv $BIG/scaling_max_freq 2553600
   setv $LIT/scaling_governor performance
   setv $LIT/scaling_min_freq 748800
   setv $LIT/scaling_max_freq 1766400
@@ -53,13 +62,14 @@ performance)
   setv $GPU/max_freq 647000000
   setv /proc/sys/vm/swappiness 30
   setv /proc/sys/vm/vfs_cache_pressure 75
-  echo "PERFORMANCE aktif bre, kenceng tapi waras"
+  show_info
+  echo "Mode PERFORMANCE aktif"
   ;;
 gaming)
   stop_watcher
   setv $BIG/scaling_governor performance
   setv $BIG/scaling_min_freq 1612800
-  setv $BIG/scaling_max_freq 2630400
+  setv $BIG/scaling_max_freq 2803200
   setv $LIT/scaling_governor performance
   setv $LIT/scaling_min_freq 1056000
   setv $LIT/scaling_max_freq 1766400
@@ -81,19 +91,20 @@ gaming)
       T=$(cat /sys/class/thermal/thermal_zone0/temp)
       [ "$T" -gt 1000 ] && T=$((T/1000))
       if [ "$T" -ge 76 ]; then
-        echo 2323200 > $BIG/scaling_max_freq
+        echo 2246400 > $BIG/scaling_max_freq
         echo 647000000 > $GPU/max_freq
       elif [ "$T" -ge 72 ]; then
-        echo 2476800 > $BIG/scaling_max_freq
+        echo 2553600 > $BIG/scaling_max_freq
         echo 710400000 > $GPU/max_freq
       else
-        echo 2630400 > $BIG/scaling_max_freq
+        echo 2803200 > $BIG/scaling_max_freq
         echo 710400000 > $GPU/max_freq
       fi
       sleep 3
     done
   ) &
   echo $! > /data/local/tmp/arcana.pid
-  echo "GAMING v3 aktif bre, gacor parah"
+  show_info
+  echo "Mode GAMING aktif"
   ;;
 esac
