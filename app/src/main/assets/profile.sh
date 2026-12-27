@@ -51,6 +51,10 @@ bus_stock(){
 gpu_standby_off(){
   setv $KGSL/force_bus_on 0
   setv $KGSL/bus_split 1
+  setv $KGSL/min_pwrlevel 7
+  setv $KGSL/max_pwrlevel 0
+  setv $KGSL/force_clk_on 0
+  setv $KGSL/idle_timer 80
   setv $GPU/governor msm-adreno-tz
   bus_stock
   setv /dev/cpuset/top-app/cpus 0-7
@@ -104,8 +108,13 @@ gaming)
   set_rates 500 20000
   setv $BIG/scaling_governor performance
   setv $LIT/scaling_governor performance
+  setv $BIG/scaling_max_freq 2803200
   setv $GPU/governor performance
   set_gpu 585600000 710400000
+  setv $KGSL/min_pwrlevel 0
+  setv $KGSL/max_pwrlevel 0
+  setv $KGSL/force_clk_on 1
+  setv $KGSL/idle_timer 100000
   setv $KGSL/force_bus_on 1
   setv $KGSL/bus_split 0
   bus_perf
@@ -117,6 +126,7 @@ gaming)
     BIG=/sys/devices/system/cpu/cpufreq/policy4
     LIT=/sys/devices/system/cpu/cpufreq/policy0
     GPU=/sys/class/kgsl/kgsl-3d0/devfreq
+    KGSL=/sys/class/kgsl/kgsl-3d0
     while true; do
       T=$(cat /sys/class/thermal/thermal_zone23/temp)
       [ "$T" -gt 1000 ] && T=$((T/1000))
@@ -131,7 +141,13 @@ gaming)
       else
         echo performance > $BIG/scaling_governor
         echo performance > $LIT/scaling_governor
+        echo 2803200 > $BIG/scaling_max_freq
+        echo performance > $GPU/governor
         echo 710400000 > $GPU/max_freq
+        echo 585600000 > $GPU/min_freq
+        echo 0 > $KGSL/min_pwrlevel
+        echo 0 > $KGSL/max_pwrlevel
+        echo 1 > $KGSL/force_clk_on
       fi
       echo "$(date +%H:%M:%S) T=$T gov=$(cat $BIG/scaling_governor) cpu=$(cat $BIG/scaling_cur_freq) max=$(cat $BIG/scaling_max_freq) gpu=$(cat $GPU/cur_freq) gpugov=$(cat $GPU/governor)" >> /storage/emulated/0/arcana.log
       sleep 3
