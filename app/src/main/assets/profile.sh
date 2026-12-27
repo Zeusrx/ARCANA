@@ -41,8 +41,11 @@ detail(){
 }
 
 stop_watcher(){
-  [ -f "$PIDF" ] && kill $(cat "$PIDF") 2>/dev/null
+  [ -f "$PIDF" ] && kill -9 $(cat "$PIDF") 2>/dev/null
   rm -f "$PIDF"
+  for p in $(ps -A 2>/dev/null | grep profile.sh | grep -v grep | awk '{print $2}'); do
+    [ "$p" != "$$" ] && kill -9 $p 2>/dev/null
+  done
 }
 
 set_freq(){
@@ -76,12 +79,12 @@ watcher(){
     esac
     BIG_MAX=2803200; LIT_MAX=1766400
 
-    # rem bertahap, suhu baterai x10: 470 = 47,0C
-    if [ "$BT" -ge 490 ]; then
+    # rem bertahap, suhu baterai x10: 480 = 48,0C
+    if [ "$BT" -ge 495 ]; then
       BIG_MAX=2323200; GPU_MAX=430000000
-    elif [ "$BT" -ge 480 ]; then
+    elif [ "$BT" -ge 485 ]; then
       BIG_MAX=2553600; GPU_MAX=596000000
-    elif [ "$BT" -ge 470 ]; then
+    elif [ "$BT" -ge 480 ]; then
       BIG_MAX=2649600
       [ "$GPU_MAX" -gt 670000000 ] && GPU_MAX=670000000
     fi
