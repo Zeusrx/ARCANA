@@ -43,7 +43,7 @@ bus_stock(){
   for n in "soc:qcom,cpubw" "soc:qcom,llccbw" "soc:qcom,mincpubw"; do
     setv "/sys/class/devfreq/$n/governor" bw_hwmon
   done
-  setv "/sys/class/devfreq/soc:qcom,kgsl-busmon/governor" msm-adreno-tz
+  setv "/sys/class/devfreq/soc:qcom,kgsl-busmon/governor" simple_ondemand
   setv "/sys/class/devfreq/soc:qcom,memlat-cpu0/governor" mem_latency
   setv "/sys/class/devfreq/soc:qcom,memlat-cpu4/governor" mem_latency
 }
