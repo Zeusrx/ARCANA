@@ -1,160 +1,147 @@
 #!/system/bin/sh
-MODE=$1
-BIG=/sys/devices/system/cpu/cpufreq/policy4
-LIT=/sys/devices/system/cpu/cpufreq/policy0
-GPU=/sys/class/kgsl/kgsl-3d0/devfreq
-KGSL=/sys/class/kgsl/kgsl-3d0
+# ============================================
+# ARCANA - Poco F1 (beryllium)
+# pakai: arcana.sh balance|gaming|status
+# ============================================
 
-setv(){ chmod 644 "$1" 2>/dev/null; echo "$2" > "$1" 2>/dev/null; }
+DIR=/sdcard/Arcana
+LOG=$DIR/arcana.log
+PIDF=$DIR/.watcher.pid
 
+LITTLE=/sys/devices/system/cpu/cpu0/cpufreq
+BIG=/sys/devices/system/cpu/cpu4/cpufreq
+GPU=/sys/class/kgsl/kgsl-3d0
+GDEV=$GPU/devfreq
+BAT=/sys/class/power_supply/battery
+
+mkdir -p "$DIR"
+
+setv(){ [ -e "$1" ] && echo "$2" > "$1" 2>/dev/null; }
+getv(){ cat "$1" 2>/dev/null; }
+
+# ---------- deteksi governor terbaik yang ada ----------
+pick_gov(){
+  AVAIL=$(getv $BIG/scaling_available_governors)
+  case " $AVAIL " in
+    *" reflex "*)   echo reflex ;;
+    *" walt "*)     echo walt ;;
+    *" schedutil "*) echo schedutil ;;
+    *)              echo performance ;;
+  esac
+}
+
+# ---------- watcher: log + rem suhu baterai ----------
 stop_watcher(){
-  [ -f /data/local/tmp/arcana.pid ] && kill $(cat /data/local/tmp/arcana.pid) 2>/dev/null
-  rm -f /data/local/tmp/arcana.pid
+  [ -f "$PIDF" ] && kill $(cat "$PIDF") 2>/dev/null
+  rm -f "$PIDF"
 }
 
-show_info(){
-  echo "CPU big: $(cat $BIG/scaling_min_freq) - $(cat $BIG/scaling_max_freq)"
-  echo "Governor: $(cat $BIG/scaling_governor)"
-  echo "GPU: $(cat $GPU/min_freq) - $(cat $GPU/max_freq) ($(cat $GPU/governor))"
-  echo "top-app cpus: $(cat /dev/cpuset/top-app/cpus)"
-  echo "swappiness: $(cat /proc/sys/vm/swappiness)"
-}
+watcher(){
+  while true; do
+    T=$(getv /sys/class/thermal/thermal_zone0/temp)
+    [ -n "$T" ] && [ "$T" -gt 1000 ] && T=$((T/1000))
+    BT=$(( $(getv $BAT/temp) / 10 ))
 
-set_rates(){
-  setv $BIG/schedutil/up_rate_limit_us $1
-  setv $BIG/schedutil/down_rate_limit_us $2
-  setv $LIT/schedutil/up_rate_limit_us $1
-  setv $LIT/schedutil/down_rate_limit_us $2
-}
+    # batas lu: 47 gas, 48 rem dikit, 49 rem dalam, 50 jangan sampai
+    if [ "$BT" -ge 49 ]; then
+      setv $BIG/scaling_max_freq 2323200
+      setv $GDEV/max_freq 596000000
+    elif [ "$BT" -ge 48 ]; then
+      setv $BIG/scaling_max_freq 2553600
+      setv $GDEV/max_freq 670000000
+    else
+      setv $BIG/scaling_max_freq 2803200
+      setv $GDEV/max_freq 710000000
+    fi
 
-set_gpu(){
-  setv $GPU/min_freq 257000000
-  setv $GPU/max_freq $2
-  setv $GPU/min_freq $1
-}
-
-bus_perf(){
-  for n in "soc:qcom,cpubw" "soc:qcom,llccbw" "soc:qcom,mincpubw" "soc:qcom,kgsl-busmon" "soc:qcom,memlat-cpu0" "soc:qcom,memlat-cpu4"; do
-    setv "/sys/class/devfreq/$n/governor" performance
+    echo "$(date +%H:%M:%S) T=$T gov=$(getv $BIG/scaling_governor) cpu=$(getv $BIG/scaling_cur_freq) max=$(getv $BIG/scaling_max_freq) gpu=$(getv $GPU/gpuclk) gpugov=$(getv $GDEV/governor) bt=$BT" >> "$LOG"
+    sleep 3
   done
 }
 
-bus_stock(){
-  for n in "soc:qcom,cpubw" "soc:qcom,llccbw" "soc:qcom,mincpubw"; do
-    setv "/sys/class/devfreq/$n/governor" bw_hwmon
-  done
-  setv "/sys/class/devfreq/soc:qcom,kgsl-busmon/governor" simple_ondemand
-  setv "/sys/class/devfreq/soc:qcom,memlat-cpu0/governor" mem_latency
-  setv "/sys/class/devfreq/soc:qcom,memlat-cpu4/governor" mem_latency
-}
-
-gpu_standby_off(){
-  setv $KGSL/force_bus_on 0
-  setv $KGSL/bus_split 1
-  setv $KGSL/min_pwrlevel 7
-  setv $KGSL/max_pwrlevel 0
-  setv $KGSL/force_clk_on 0
-  setv $KGSL/idle_timer 80
-  setv $GPU/governor msm-adreno-tz
-  bus_stock
+# ---------- setting bersama ----------
+common(){
+  # cpuset: top-app dapat semua core
   setv /dev/cpuset/top-app/cpus 0-7
+  setv /dev/cpuset/foreground/cpus 0-7
+  setv /dev/cpuset/background/cpus 0-3
+  setv /dev/cpuset/system-background/cpus 0-3
+  # BORE kalau ada parameternya, agresif dikit
+  setv /proc/sys/kernel/sched_bore 1
 }
 
-case "$MODE" in
-status)
-  GOV=$(cat $BIG/scaling_governor)
-  T=$(cat /sys/class/thermal/thermal_zone23/temp)
-  [ "$T" -gt 1000 ] && T=$((T/1000))
-  if [ -f /data/local/tmp/arcana.pid ] && kill -0 $(cat /data/local/tmp/arcana.pid) 2>/dev/null; then W=hidup; else W=mati; fi
-  if [ "$W" = "hidup" ] && [ "$GOV" = "performance" ]; then
-    echo "GAMING AKTIF ${T}C"
-  elif [ "$W" = "hidup" ] && [ "$T" -ge 88 ]; then
-    echo "GAMING - HOT ${T}C, watcher nurunin"
-  elif [ "$W" = "hidup" ]; then
-    echo "GAMING - watcher hidup ${T}C gov $GOV"
-  else
-    echo "WATCHER MATI - GOV $GOV"
-  fi
-  ;;
-balance)
-  stop_watcher
-  gpu_standby_off
-  setv $BIG/scaling_governor schedutil
-  setv $LIT/scaling_governor schedutil
-  set_rates 4000 1000
-  set_gpu 257000000 430000000
-  setv /proc/sys/vm/swappiness 60
-  setv /proc/sys/vm/vfs_cache_pressure 100
-  show_info
-  echo "Mode BALANCE aktif"
-  ;;
-performance)
-  stop_watcher
-  gpu_standby_off
-  setv $BIG/scaling_governor schedutil
-  setv $LIT/scaling_governor schedutil
-  set_rates 500 20000
-  set_gpu 430000000 647000000
-  setv /proc/sys/vm/swappiness 30
-  setv /proc/sys/vm/vfs_cache_pressure 75
-  show_info
-  echo "Mode PERFORMANCE aktif"
-  ;;
-gaming)
-  stop_watcher
-  > /storage/emulated/0/arcana.log
-  setv $BIG/scaling_governor schedutil
-  setv $LIT/scaling_governor schedutil
-  set_rates 500 20000
-  setv $BIG/scaling_governor performance
-  setv $LIT/scaling_governor performance
-  setv $BIG/scaling_max_freq 2803200
-  setv $GPU/governor performance
-  set_gpu 585600000 710400000
-  setv $KGSL/min_pwrlevel 0
-  setv $KGSL/max_pwrlevel 0
-  setv $KGSL/force_clk_on 1
-  setv $KGSL/idle_timer 100000
-  setv $KGSL/force_bus_on 1
-  setv $KGSL/bus_split 0
-  bus_perf
-  setv /dev/cpuset/top-app/cpus 4-7
-  setv /proc/sys/vm/swappiness 10
-  setv /proc/sys/vm/vfs_cache_pressure 50
-  nohup sh -c '
-    trap "" HUP
-    BIG=/sys/devices/system/cpu/cpufreq/policy4
-    LIT=/sys/devices/system/cpu/cpufreq/policy0
-    GPU=/sys/class/kgsl/kgsl-3d0/devfreq
-    KGSL=/sys/class/kgsl/kgsl-3d0
-    while true; do
-      T=$(cat /sys/class/thermal/thermal_zone23/temp)
-      [ "$T" -gt 1000 ] && T=$((T/1000))
-      if [ "$T" -ge 88 ]; then
-        echo schedutil > $BIG/scaling_governor
-        echo schedutil > $LIT/scaling_governor
-        echo 500 > $BIG/schedutil/up_rate_limit_us
-        echo 20000 > $BIG/schedutil/down_rate_limit_us
-        echo 500 > $LIT/schedutil/up_rate_limit_us
-        echo 20000 > $LIT/schedutil/down_rate_limit_us
-        echo 647000000 > $GPU/max_freq
-      else
-        echo performance > $BIG/scaling_governor
-        echo performance > $LIT/scaling_governor
-        echo 2803200 > $BIG/scaling_max_freq
-        echo performance > $GPU/governor
-        echo 710400000 > $GPU/max_freq
-        echo 585600000 > $GPU/min_freq
-        echo 0 > $KGSL/min_pwrlevel
-        echo 0 > $KGSL/max_pwrlevel
-        echo 1 > $KGSL/force_clk_on
-      fi
-      echo "$(date +%H:%M:%S) T=$T gov=$(cat $BIG/scaling_governor) cpu=$(cat $BIG/scaling_cur_freq) max=$(cat $BIG/scaling_max_freq) gpu=$(cat $GPU/cur_freq) gpugov=$(cat $GPU/governor)" >> /storage/emulated/0/arcana.log
-      sleep 3
+case "$1" in
+
+  balance)
+    stop_watcher
+    GOV=$(pick_gov)
+    common
+    # CPU
+    setv $BIG/scaling_governor $GOV
+    setv $LITTLE/scaling_governor $GOV
+    setv $BIG/scaling_min_freq 825600
+    setv $BIG/scaling_max_freq 2803200
+    setv $LITTLE/scaling_min_freq 576000
+    setv $LITTLE/scaling_max_freq 1766400
+    # GPU hemat buat UI
+    setv $GDEV/governor msm-adreno-tz
+    setv $GDEV/min_freq 257000000
+    setv $GDEV/max_freq 430000000
+    # memory
+    setv /proc/sys/vm/swappiness 60
+    setv /proc/sys/vm/vfs_cache_pressure 100
+    # scheduler santai
+    setv /proc/sys/kernel/sched_boost 0
+    # IO seimbang
+    for q in /sys/block/*/queue/scheduler; do
+      setv "$q" mq-deadline
     done
-  ' >/dev/null 2>&1 &
-  echo $! > /data/local/tmp/arcana.pid
-  show_info
-  echo "Mode GAMING aktif, watcher PID $(cat /data/local/tmp/arcana.pid)"
-  ;;
+    echo "Arcana BALANCE gov=$GOV"
+    ;;
+
+  gaming)
+    stop_watcher
+    common
+    # CPU kunci mentok, sama persis kayak baseline
+    setv $BIG/scaling_governor performance
+    setv $LITTLE/scaling_governor performance
+    setv $BIG/scaling_min_freq 2803200
+    setv $BIG/scaling_max_freq 2803200
+    setv $LITTLE/scaling_min_freq 1766400
+    setv $LITTLE/scaling_max_freq 1766400
+    # GPU kunci 710
+    setv $GDEV/governor performance
+    setv $GDEV/min_freq 710000000
+    setv $GDEV/max_freq 710000000
+    # memory: jangan swap pas main, cache jangan dibuang
+    setv /proc/sys/vm/swappiness 10
+    setv /proc/sys/vm/vfs_cache_pressure 50
+    # scheduler galak
+    setv /proc/sys/kernel/sched_boost 1
+    # IO prioritas baca aset, buat streaming map pas naik mobil
+    for q in /sys/block/*/queue/scheduler; do
+      setv "$q" mq-deadline
+    done
+    for r in /sys/block/*/queue/read_ahead_kb; do
+      setv "$r" 512
+    done
+    # log + watcher jalan
+    watcher &
+    echo $! > "$PIDF"
+    echo "Arcana GAMING performance, watcher+log jalan"
+    ;;
+
+  status)
+    echo "gov big    : $(getv $BIG/scaling_governor)"
+    echo "cpu big    : $(getv $BIG/scaling_cur_freq) / max $(getv $BIG/scaling_max_freq)"
+    echo "gov little : $(getv $LITTLE/scaling_governor)"
+    echo "gpu        : $(getv $GPU/gpuclk) gov $(getv $GDEV/governor)"
+    echo "baterai    : $(getv $BAT/capacity)% suhu $(( $(getv $BAT/temp) / 10 ))C"
+    echo "swappiness : $(getv /proc/sys/vm/swappiness)"
+    echo "top-app    : $(getv /dev/cpuset/top-app/cpus)"
+    ;;
+
+  *)
+    echo "pakai: arcana.sh balance|gaming|status"
+    ;;
 esac
