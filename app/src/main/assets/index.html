@@ -394,10 +394,14 @@ function setMode(i){
   if(!SCRIPT){log("Script belum ketemu");return;}
   log("Nerapin "+m+"...");
   showDetail("Nerapin mode "+m.toUpperCase()+"...");
-  exec("sh "+SCRIPT+" "+m+" 2>&1",function(out){
-    showDetail(out.trim()||"Script jalan, tapi gak ngeluarin laporan");
+  exec("(sh "+SCRIPT+" "+m+" > /data/local/tmp/arcana.log 2>&1 &); echo jalan",function(){
     log("Mode "+m.toUpperCase()+" aktif");
-    refresh();
+    setTimeout(function(){
+      exec("cat /data/local/tmp/arcana.log",function(out){
+        if(out.trim())showDetail(out.trim());
+        refresh();
+      });
+    },2000);
   });
 }
 function gantiMode(d){setMode((idx+d+modes.length)%modes.length);}
