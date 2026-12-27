@@ -2,13 +2,46 @@ package com.zeusrx.arcana;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import org.json.JSONObject;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 
 public class MainActivity extends Activity {
 
     private WebView webView;
+
+    public class KsuBridge {
+        @JavascriptInterface
+        public void exec(String cmd, String options, String callback) {
+            new Thread(() -> {
+                int errno = 0;
+                StringBuilder out = new StringBuilder();
+                try {
+                    Process p = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
+                    BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()));
+                    String line;
+                    while ((line = r.readLine()) != null) out.append(line).append("\n");
+                    errno = p.waitFor();
+                } catch (Exception e) {
+                    errno = 1;
+                    out.append(e.getMessage());
+                }
+                String js = "window[" + JSONObject.quote(callback) + "](" + errno + ","
+                        + JSONObject.quote(out.toString()) + ",\"\")";
+                runOnUiThread(() -> webView.evaluateJavascript(js, null));
+            }).start();
+        }
+
+        @JavascriptInterface
+        public void toast(String msg) {
+            runOnUiThread(() -> android.widget.Toast.makeText(
+                    MainActivity.this, msg, android.widget.Toast.LENGTH_SHORT).show());
+        }
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -20,6 +53,7 @@ public class MainActivity extends Activity {
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(true);
 
+        webView.addJavascriptInterface(new KsuBridge(), "ksu");
         webView.setWebViewClient(new WebViewClient());
         webView.loadUrl("file:///android_asset/index.html");
 
