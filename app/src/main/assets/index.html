@@ -374,7 +374,7 @@ function showAddGame(){
   });
 }
 renderGames();
-exec("ls /data/adb/modules/*/scripts/profile.sh 2>/dev/null | head -1; nproc",function(out){
+exec("ls /data/data/com.zeusrx.arcana/files/profile.sh 2>/dev/null | head -1; nproc",function(out){
   var lines=out.trim().split("\n");
   SCRIPT=lines[0].trim();
   if(lines[1])el("threadVal").textContent=lines[1].trim();
