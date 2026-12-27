@@ -45,26 +45,51 @@ stop_watcher(){
   rm -f "$PIDF"
 }
 
+set_freq(){
+  setv $BIG/scaling_min_freq 825600
+  setv $LITTLE/scaling_min_freq 576000
+  setv $GDEV/min_freq 257000000
+  setv $BIG/scaling_max_freq $2
+  setv $LITTLE/scaling_max_freq $4
+  setv $GDEV/max_freq $6
+  setv $BIG/scaling_min_freq $1
+  setv $LITTLE/scaling_min_freq $3
+  setv $GDEV/min_freq $5
+}
+
 watcher(){
   while true; do
     T=$(getv /sys/class/thermal/thermal_zone0/temp)
     [ -n "$T" ] && [ "$T" -gt 1000 ] && T=$((T/1000))
-    BT=$(( $(getv $BAT/temp) / 10 ))
+    BT=$(getv $BAT/temp)
     STATE=$(getv "$STATEF")
+
     case "$STATE" in
-      performance) GPU_MAX=596000000 ;;
-      *)           GPU_MAX=710000000 ;;
+      performance)
+        BIG_MIN=1459200; LIT_MIN=1056000
+        GPU_MIN=430000000; GPU_MAX=596000000
+        ;;
+      *)
+        BIG_MIN=2803200; LIT_MIN=1766400
+        GPU_MIN=710000000; GPU_MAX=710000000
+        ;;
     esac
-    if [ "$BT" -ge 49 ]; then
-      setv $BIG/scaling_max_freq 2323200
-      setv $GDEV/max_freq 430000000
-    elif [ "$BT" -ge 48 ]; then
-      setv $BIG/scaling_max_freq 2553600
-      setv $GDEV/max_freq 596000000
-    else
-      setv $BIG/scaling_max_freq 2803200
-      setv $GDEV/max_freq $GPU_MAX
+    BIG_MAX=2803200; LIT_MAX=1766400
+
+    # rem bertahap, suhu baterai x10: 470 = 47,0C
+    if [ "$BT" -ge 490 ]; then
+      BIG_MAX=2323200; GPU_MAX=430000000
+    elif [ "$BT" -ge 480 ]; then
+      BIG_MAX=2553600; GPU_MAX=596000000
+    elif [ "$BT" -ge 470 ]; then
+      BIG_MAX=2649600
+      [ "$GPU_MAX" -gt 670000000 ] && GPU_MAX=670000000
     fi
+    [ "$BIG_MIN" -gt "$BIG_MAX" ] && BIG_MIN=$BIG_MAX
+    [ "$GPU_MIN" -gt "$GPU_MAX" ] && GPU_MIN=$GPU_MAX
+
+    set_freq $BIG_MIN $BIG_MAX $LIT_MIN $LIT_MAX $GPU_MIN $GPU_MAX
+
     echo "$(date +%H:%M:%S) $STATE T=$T gov=$(getv $BIG/scaling_governor) cpu=$(getv $BIG/scaling_cur_freq) max=$(getv $BIG/scaling_max_freq) gpu=$(getv $GPU/gpuclk) gpugov=$(getv $GDEV/governor) bt=$BT" >> "$LOG"
     sleep 3
   done
@@ -91,13 +116,8 @@ case "$1" in
     common
     setv $BIG/scaling_governor $GOV
     setv $LITTLE/scaling_governor $GOV
-    setv $BIG/scaling_min_freq 825600
-    setv $BIG/scaling_max_freq 2803200
-    setv $LITTLE/scaling_min_freq 576000
-    setv $LITTLE/scaling_max_freq 1766400
     setv $GDEV/governor msm-adreno-tz
-    setv $GDEV/min_freq 257000000
-    setv $GDEV/max_freq 430000000
+    set_freq 825600 2803200 576000 1766400 257000000 430000000
     setv /proc/sys/vm/swappiness 60
     setv /proc/sys/vm/vfs_cache_pressure 100
     setv /proc/sys/kernel/sched_boost 0
@@ -114,13 +134,8 @@ case "$1" in
     common
     setv $BIG/scaling_governor $GOV
     setv $LITTLE/scaling_governor $GOV
-    setv $BIG/scaling_min_freq 1056000
-    setv $BIG/scaling_max_freq 2803200
-    setv $LITTLE/scaling_min_freq 748800
-    setv $LITTLE/scaling_max_freq 1766400
     setv $GDEV/governor msm-adreno-tz
-    setv $GDEV/min_freq 342000000
-    setv $GDEV/max_freq 596000000
+    set_freq 1459200 2803200 1056000 1766400 430000000 596000000
     setv /proc/sys/vm/swappiness 30
     setv /proc/sys/vm/vfs_cache_pressure 75
     setv /proc/sys/kernel/sched_boost 1
@@ -140,13 +155,8 @@ case "$1" in
     common
     setv $BIG/scaling_governor performance
     setv $LITTLE/scaling_governor performance
-    setv $BIG/scaling_min_freq 2803200
-    setv $BIG/scaling_max_freq 2803200
-    setv $LITTLE/scaling_min_freq 1766400
-    setv $LITTLE/scaling_max_freq 1766400
     setv $GDEV/governor performance
-    setv $GDEV/min_freq 710000000
-    setv $GDEV/max_freq 710000000
+    set_freq 2803200 2803200 1766400 1766400 710000000 710000000
     setv /proc/sys/vm/swappiness 10
     setv /proc/sys/vm/vfs_cache_pressure 50
     setv /proc/sys/kernel/sched_boost 1
