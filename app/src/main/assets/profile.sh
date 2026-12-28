@@ -1,10 +1,10 @@
 #!/system/bin/sh
 # ============================================
-# ARCANA v6 - Poco F1 (beryllium)
+# ARCANA v7 - Poco F1 (beryllium)
 # target suhu baterai: main 48-49C, jangan sentuh 50
 # turun merayap: CPU 1 step/15dtk, GPU 1 step/30dtk
-# v6: anti-swap (swappiness 5, watermark 50, kill-all)
-#     tangga digeser, bt 47.5 masih bidx=5
+# v7: extra_free 96MB, kill remah MIUI, compact
+#     WA + GMS TIDAK disentuh (notif aman)
 # pakai: profile.sh balance|performance|gaming|status
 # ============================================
 
@@ -106,14 +106,27 @@ tune(){
   setv /dev/cpuset/top-app/uclamp.latency_sensitive 1
   setv /dev/cpuset/background/uclamp.max $BGMAX
   setv /dev/cpuset/system-background/uclamp.max $BGMAX
-  # pendamping: lantai bus diangkat biar streaming tekstur nggak nunggu
   setv /sys/class/devfreq/soc:qcom,cpubw/min_freq $CPUBW
   setv /sys/class/devfreq/soc:qcom,llccbw/min_freq $LLCC
   setv /sys/class/devfreq/soc:qcom,mincpubw/min_freq $MINCPU
   setv $GDEV/adrenoboost $ADRENO
 }
 
-# daftar step kecil ke besar, index = posisi plafon sekarang
+# bersihin RAM sebelum main, WA + GMS tidak disentuh
+bersihin(){
+  am kill-all 2>/dev/null
+  for p in com.miui.gallery com.miui.weather2 \
+           com.xiaomi.mi_connect_service \
+           com.miui.cloudservice com.miui.cloudbackup \
+           com.miui.miservice com.xiaomi.mipicks \
+           com.miui.player com.miui.videoplayer \
+           com.miui.notes com.miui.calculator \
+           com.android.chrome com.mi.globalbrowser; do
+    am kill $p 2>/dev/null
+  done
+  setv /proc/sys/vm/compact_memory 1
+}
+
 BIG_STEPS="2169600 2246400 2323200 2400000 2476800 2553600 2649600 2803200"
 GPU_STEPS="430000000 520000000 596000000 670000000 710000000"
 
@@ -148,7 +161,6 @@ watcher(){
         SWAP=60; BOOST=0
         ;;
       performance)
-        # target plafon dari suhu baterai (v6: digeser naik)
         if   [ "$BT" -lt 430 ]; then BTGT=7; GTGT=4; UMIN=100
         elif [ "$BT" -lt 450 ]; then BTGT=6; GTGT=3; UMIN=90
         elif [ "$BT" -lt 480 ]; then BTGT=5; GTGT=2; UMIN=90
@@ -156,30 +168,24 @@ watcher(){
         elif [ "$BT" -lt 495 ]; then BTGT=3; GTGT=1; UMIN=80
         else BTGT=0; GTGT=0; UMIN=80
         fi
-        # antisipasi tren naik ngebut
         if [ "$BT_LALU" -gt 0 ] && [ $((BT - BT_LALU)) -ge 2 ] && [ "$BTGT" -gt 0 ]; then
           BTGT=$((BTGT - 1))
         fi
-        # jaga SoC
         if   [ "$T" -ge 85 ]; then BTGT=0; GTGT=0
         elif [ "$T" -ge 80 ] && [ "$BTGT" -gt 0 ]; then BTGT=$((BTGT - 1))
         fi
-        # lagi ngecas, lebih hati-hati
         if [ "$(getv $BAT/status)" = "Charging" ] && [ "$BTGT" -gt 0 ]; then
           BTGT=$((BTGT - 1))
         fi
 
         HITUNG=$((HITUNG + 1))
-        # CPU TURUN merayap: darurat tiap putaran, normal tiap 5 (15 dtk)
         if [ "$BIDX" -gt "$BTGT" ]; then
           if [ "$BT" -ge 495 ] || [ $((HITUNG % 5)) -eq 0 ]; then
             BIDX=$((BIDX - 1))
           fi
-        # CPU NAIK lebih cepat: tiap 2 putaran (6 dtk)
         elif [ "$BIDX" -lt "$BTGT" ] && [ $((HITUNG % 2)) -eq 0 ]; then
           BIDX=$((BIDX + 1))
         fi
-        # GPU TURUN paling pelan: tiap 10 putaran (30 dtk)
         if [ "$GIDX" -gt "$GTGT" ]; then
           if [ "$BT" -ge 495 ] || [ $((HITUNG % 10)) -eq 0 ]; then
             GIDX=$((GIDX - 1))
@@ -258,6 +264,7 @@ case "$1" in
     setv /proc/sys/vm/swappiness 60
     setv /proc/sys/vm/vfs_cache_pressure 100
     setv /proc/sys/vm/watermark_scale_factor 10
+    setv /proc/sys/vm/extra_free_kbytes 32768
     setv /proc/sys/kernel/sched_boost 0
     for q in /sys/block/*/queue/scheduler; do setv "$q" mq-deadline; done
     echo "balance" > "$STATEF"
@@ -277,10 +284,11 @@ case "$1" in
     setv /proc/sys/vm/swappiness 5
     setv /proc/sys/vm/vfs_cache_pressure 50
     setv /proc/sys/vm/watermark_scale_factor 50
+    setv /proc/sys/vm/extra_free_kbytes 98304
     setv /proc/sys/kernel/sched_boost 1
     for q in /sys/block/*/queue/scheduler; do setv "$q" mq-deadline; done
     for r in /sys/block/*/queue/read_ahead_kb; do setv "$r" 512; done
-    am kill-all 2>/dev/null
+    bersihin
     echo "performance" > "$STATEF"
     start_watcher
     detail performance
@@ -297,10 +305,11 @@ case "$1" in
     setv /proc/sys/vm/swappiness 5
     setv /proc/sys/vm/vfs_cache_pressure 50
     setv /proc/sys/vm/watermark_scale_factor 50
+    setv /proc/sys/vm/extra_free_kbytes 98304
     setv /proc/sys/kernel/sched_boost 1
     for q in /sys/block/*/queue/scheduler; do setv "$q" mq-deadline; done
     for r in /sys/block/*/queue/read_ahead_kb; do setv "$r" 512; done
-    am kill-all 2>/dev/null
+    bersihin
     echo "gaming" > "$STATEF"
     start_watcher
     detail gaming
