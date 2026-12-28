@@ -41,12 +41,8 @@ detail(){
 }
 
 stop_watcher(){
-  # bunuh watcher dari pidfile
   [ -f "$PIDF" ] && kill -9 $(cat "$PIDF") 2>/dev/null
   rm -f "$PIDF"
-  # bunuh SEMUA watcher lama yang numpuk.
-  # yang dicocokkan cuma proses script-nya langsung,
-  # bukan shell su yang lagi manggil script ini
   for p in $(pgrep -f "sh .*/profile.sh" 2>/dev/null); do
     [ "$p" != "$$" ] && [ "$p" != "$PPID" ] && kill -9 $p 2>/dev/null
   done
@@ -55,7 +51,20 @@ stop_watcher(){
   done
 }
 
+buka_kunci(){
+  chmod 644 $BIG/scaling_min_freq $BIG/scaling_max_freq \
+            $LITTLE/scaling_min_freq $LITTLE/scaling_max_freq \
+            $GDEV/min_freq $GDEV/max_freq 2>/dev/null
+}
+
+kunci(){
+  chmod 444 $BIG/scaling_min_freq $BIG/scaling_max_freq \
+            $LITTLE/scaling_min_freq $LITTLE/scaling_max_freq \
+            $GDEV/min_freq $GDEV/max_freq 2>/dev/null
+}
+
 set_freq(){
+  buka_kunci
   setv $BIG/scaling_min_freq 825600
   setv $LITTLE/scaling_min_freq 576000
   setv $GDEV/min_freq 257000000
@@ -65,6 +74,7 @@ set_freq(){
   setv $BIG/scaling_min_freq $1
   setv $LITTLE/scaling_min_freq $3
   setv $GDEV/min_freq $5
+  kunci
 }
 
 watcher(){
@@ -104,7 +114,6 @@ watcher(){
         ;;
     esac
 
-    # rem bertahap, suhu baterai x10: 480 = 48,0C
     if [ "$BT" -ge 495 ]; then
       [ "$BIG_MAX" -gt 2323200 ] && BIG_MAX=2323200
       [ "$GPU_MAX" -gt 430000000 ] && GPU_MAX=430000000
@@ -118,21 +127,18 @@ watcher(){
     [ "$BIG_MIN" -gt "$BIG_MAX" ] && BIG_MIN=$BIG_MAX
     [ "$GPU_MIN" -gt "$GPU_MAX" ] && GPU_MIN=$GPU_MAX
 
-    # jaga frekuensi: cek kondisi asli, bukan ingatan
     ASLI="$(getv $BIG/scaling_min_freq) $(getv $BIG/scaling_max_freq) $(getv $LITTLE/scaling_min_freq) $(getv $LITTLE/scaling_max_freq) $(getv $GDEV/min_freq) $(getv $GDEV/max_freq)"
     NOW="$BIG_MIN $BIG_MAX $LIT_MIN $LIT_MAX $GPU_MIN $GPU_MAX"
     [ "$ASLI" != "$NOW" ] && set_freq $BIG_MIN $BIG_MAX $LIT_MIN $LIT_MAX $GPU_MIN $GPU_MAX
 
-    # jaga governor CPU dan GPU
     [ "$(getv $BIG/scaling_governor)" != "$CPU_GOV" ] && setv $BIG/scaling_governor $CPU_GOV
     [ "$(getv $LITTLE/scaling_governor)" != "$CPU_GOV" ] && setv $LITTLE/scaling_governor $CPU_GOV
     [ "$(getv $GDEV/governor)" != "$GPU_GOV" ] && setv $GDEV/governor $GPU_GOV
 
-    # jaga swappiness dan sched_boost
     [ "$(getv /proc/sys/vm/swappiness)" != "$SWAP" ] && setv /proc/sys/vm/swappiness $SWAP
     [ "$(getv /proc/sys/kernel/sched_boost)" != "$BOOST" ] && setv /proc/sys/kernel/sched_boost $BOOST
 
-    echo "$(date +%H:%M:%S) $STATE T=$T gov=$(getv $BIG/scaling_governor) cpu=$(getv $BIG/scaling_cur_freq) max=$(getv $BIG/scaling_max_freq) gpu=$(getv $GPU/gpuclk) gpugov=$(getv $GDEV/governor) bt=$BT" >> "$LOG"
+    echo "$(date +%H:%M:%S) $STATE T=$T gov=$(getv $BIG/scaling_governor) cpu=$(getv $BIG/scaling_cur_freq) min=$(getv $BIG/scaling_min_freq) max=$(getv $BIG/scaling_max_freq) gpu=$(getv $GPU/gpuclk) gpugov=$(getv $GDEV/governor) bt=$BT" >> "$LOG"
     sleep 3
   done
 }
