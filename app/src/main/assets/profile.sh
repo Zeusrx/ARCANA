@@ -99,6 +99,10 @@ watcher(){
 }
 
 start_watcher(){
+  # rotasi log: lewat 1MB, sisain 500 baris terakhir
+  if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 1048576 ]; then
+    tail -500 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
+  fi
   watcher &
   echo $! > "$PIDF"
 }
@@ -120,7 +124,8 @@ case "$1" in
     setv $BIG/scaling_governor $GOV
     setv $LITTLE/scaling_governor $GOV
     setv $GDEV/governor msm-adreno-tz
-    set_freq 825600 2803200 576000 1766400 257000000 430000000
+    # balance beneran adem: big dibatasi 1,99GHz, little 1,42GHz
+    set_freq 825600 1996800 576000 1420800 257000000 430000000
     setv /proc/sys/vm/swappiness 60
     setv /proc/sys/vm/vfs_cache_pressure 100
     setv /proc/sys/kernel/sched_boost 0
