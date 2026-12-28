@@ -31,6 +31,9 @@ import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 
 public class MainActivity extends Activity {
@@ -61,6 +64,8 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        salinProfile();
+
         web = new WebView(this);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -72,6 +77,23 @@ public class MainActivity extends Activity {
         web.loadUrl("file:///android_asset/index.html");
 
         setContentView(web);
+    }
+
+    private void salinProfile() {
+        try {
+            InputStream in = getAssets().open("profile.sh");
+            File tujuan = new File(getFilesDir(), "profile.sh");
+            FileOutputStream out = new FileOutputStream(tujuan);
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+            out.close();
+            in.close();
+            tujuan.setExecutable(true, false);
+        } catch (Exception e) {
+        }
     }
 
     @Override
