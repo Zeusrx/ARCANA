@@ -1,10 +1,12 @@
 #!/system/bin/sh
 # ============================================
-# ARCANA v7 - Poco F1 (beryllium)
+# ARCANA v7.1 - Poco F1 (beryllium)
 # target suhu baterai: main 48-49C, jangan sentuh 50
 # turun merayap: CPU 1 step/15dtk, GPU 1 step/30dtk
 # v7: extra_free 96MB, kill remah MIUI, compact
 #     WA + GMS TIDAK disentuh (notif aman)
+# v7.1: GPU governor performance di mode performance
+#       (tes biang drop, tangga tetap jadi rem suhu)
 # pakai: profile.sh balance|performance|gaming|status
 # ============================================
 
@@ -197,7 +199,7 @@ watcher(){
         BIG_MIN=1766400; BIG_MAX=$(step_ke "$BIG_STEPS" $BIDX)
         LIT_MIN=1113600; LIT_MAX=1766400
         GPU_MIN=430000000; GPU_MAX=$(step_ke "$GPU_STEPS" $GIDX)
-        CPU_GOV=$GOV; GPU_GOV=msm-adreno-tz
+        CPU_GOV=$GOV; GPU_GOV=performance
         SWAP=5; BOOST=1
         [ "$(getv /dev/cpuset/top-app/uclamp.min)" != "$UMIN.00" ] && \
           setv /dev/cpuset/top-app/uclamp.min $UMIN
@@ -278,7 +280,7 @@ case "$1" in
     common
     setv $BIG/scaling_governor $GOV
     setv $LITTLE/scaling_governor $GOV
-    setv $GDEV/governor msm-adreno-tz
+    setv $GDEV/governor performance
     set_freq 1766400 2649600 1113600 1766400 430000000 670000000
     tune performance
     setv /proc/sys/vm/swappiness 5
