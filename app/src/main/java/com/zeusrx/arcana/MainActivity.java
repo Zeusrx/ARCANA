@@ -1,4 +1,4 @@
-package com.arcana.app;
+package com.zeusrx.arcana;
 
 import android.app.Activity;
 import android.content.Context;
