@@ -1,9 +1,10 @@
 #!/system/bin/sh
 # ============================================
-# ARCANA v5 - Poco F1 (beryllium)
+# ARCANA v6 - Poco F1 (beryllium)
 # target suhu baterai: main 48-49C, jangan sentuh 50
 # turun merayap: CPU 1 step/15dtk, GPU 1 step/30dtk
-# pendamping: lantai bus cpubw/llcc/mincpubw + adrenoboost
+# v6: anti-swap (swappiness 5, watermark 50, kill-all)
+#     tangga digeser, bt 47.5 masih bidx=5
 # pakai: profile.sh balance|performance|gaming|status
 # ============================================
 
@@ -147,13 +148,12 @@ watcher(){
         SWAP=60; BOOST=0
         ;;
       performance)
-        # target plafon dari suhu baterai
-        if   [ "$BT" -lt 425 ]; then BTGT=7; GTGT=4; UMIN=100
-        elif [ "$BT" -lt 445 ]; then BTGT=6; GTGT=3; UMIN=90
-        elif [ "$BT" -lt 465 ]; then BTGT=5; GTGT=2; UMIN=90
-        elif [ "$BT" -lt 480 ]; then BTGT=4; GTGT=2; UMIN=85
-        elif [ "$BT" -lt 490 ]; then BTGT=3; GTGT=1; UMIN=80
-        elif [ "$BT" -lt 495 ]; then BTGT=2; GTGT=1; UMIN=80
+        # target plafon dari suhu baterai (v6: digeser naik)
+        if   [ "$BT" -lt 430 ]; then BTGT=7; GTGT=4; UMIN=100
+        elif [ "$BT" -lt 450 ]; then BTGT=6; GTGT=3; UMIN=90
+        elif [ "$BT" -lt 480 ]; then BTGT=5; GTGT=2; UMIN=90
+        elif [ "$BT" -lt 490 ]; then BTGT=4; GTGT=2; UMIN=85
+        elif [ "$BT" -lt 495 ]; then BTGT=3; GTGT=1; UMIN=80
         else BTGT=0; GTGT=0; UMIN=80
         fi
         # antisipasi tren naik ngebut
@@ -192,7 +192,7 @@ watcher(){
         LIT_MIN=1113600; LIT_MAX=1766400
         GPU_MIN=430000000; GPU_MAX=$(step_ke "$GPU_STEPS" $GIDX)
         CPU_GOV=$GOV; GPU_GOV=msm-adreno-tz
-        SWAP=30; BOOST=1
+        SWAP=5; BOOST=1
         [ "$(getv /dev/cpuset/top-app/uclamp.min)" != "$UMIN.00" ] && \
           setv /dev/cpuset/top-app/uclamp.min $UMIN
         ;;
@@ -201,7 +201,7 @@ watcher(){
         LIT_MIN=1766400; LIT_MAX=1766400
         GPU_MIN=710000000; GPU_MAX=710000000
         CPU_GOV=performance; GPU_GOV=performance
-        SWAP=10; BOOST=1
+        SWAP=5; BOOST=1
         ;;
       *)
         exit 0
@@ -257,6 +257,7 @@ case "$1" in
     tune balance
     setv /proc/sys/vm/swappiness 60
     setv /proc/sys/vm/vfs_cache_pressure 100
+    setv /proc/sys/vm/watermark_scale_factor 10
     setv /proc/sys/kernel/sched_boost 0
     for q in /sys/block/*/queue/scheduler; do setv "$q" mq-deadline; done
     echo "balance" > "$STATEF"
@@ -273,11 +274,13 @@ case "$1" in
     setv $GDEV/governor msm-adreno-tz
     set_freq 1766400 2649600 1113600 1766400 430000000 670000000
     tune performance
-    setv /proc/sys/vm/swappiness 30
-    setv /proc/sys/vm/vfs_cache_pressure 75
+    setv /proc/sys/vm/swappiness 5
+    setv /proc/sys/vm/vfs_cache_pressure 50
+    setv /proc/sys/vm/watermark_scale_factor 50
     setv /proc/sys/kernel/sched_boost 1
     for q in /sys/block/*/queue/scheduler; do setv "$q" mq-deadline; done
-    for r in /sys/block/*/queue/read_ahead_kb; do setv "$r" 256; done
+    for r in /sys/block/*/queue/read_ahead_kb; do setv "$r" 512; done
+    am kill-all 2>/dev/null
     echo "performance" > "$STATEF"
     start_watcher
     detail performance
@@ -291,11 +294,13 @@ case "$1" in
     setv $GDEV/governor performance
     set_freq 2803200 2803200 1766400 1766400 710000000 710000000
     tune gaming
-    setv /proc/sys/vm/swappiness 10
+    setv /proc/sys/vm/swappiness 5
     setv /proc/sys/vm/vfs_cache_pressure 50
+    setv /proc/sys/vm/watermark_scale_factor 50
     setv /proc/sys/kernel/sched_boost 1
     for q in /sys/block/*/queue/scheduler; do setv "$q" mq-deadline; done
     for r in /sys/block/*/queue/read_ahead_kb; do setv "$r" 512; done
+    am kill-all 2>/dev/null
     echo "gaming" > "$STATEF"
     start_watcher
     detail gaming
