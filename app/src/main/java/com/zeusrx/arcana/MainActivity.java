@@ -27,6 +27,8 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.TextView;
 
+import org.json.JSONObject;
+
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStreamReader;
@@ -66,6 +68,7 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(true);
         web.setWebViewClient(new WebViewClient());
         web.addJavascriptInterface(new Bridge(), "Android");
+        web.addJavascriptInterface(new KsuBridge(), "ksu");
         web.loadUrl("file:///android_asset/index.html");
 
         setContentView(web);
@@ -129,7 +132,62 @@ public class MainActivity extends Activity {
         }
     }
 
+    public class KsuBridge {
+        @JavascriptInterface
+        public void exec(final String cmd, String options, final String callbackId) {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    int errno = 0;
+                    StringBuilder out = new StringBuilder();
+                    StringBuilder err = new StringBuilder();
+                    try {
+                        Process p = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
+                        BufferedReader r = new BufferedReader(
+                                new InputStreamReader(p.getInputStream()));
+                        String line;
+                        while ((line = r.readLine()) != null) {
+                            out.append(line).append("\n");
+                        }
+                        BufferedReader re = new BufferedReader(
+                                new InputStreamReader(p.getErrorStream()));
+                        while ((line = re.readLine()) != null) {
+                            err.append(line).append("\n");
+                        }
+                        errno = p.waitFor();
+                    } catch (Exception e) {
+                        errno = 1;
+                        err.append(e.getMessage());
+                    }
+                    final String js = callbackId + "(" + errno + ","
+                            + JSONObject.quote(out.toString()) + ","
+                            + JSONObject.quote(err.toString()) + ")";
+                    handler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            web.evaluateJavascript(js, null);
+                        }
+                    });
+                }
+            }).start();
+        }
+    }
+
     public class Bridge {
+
+        @JavascriptInterface
+        public void startWatch() {
+            if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(MainActivity.this)) {
+                Intent izin = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(izin);
+                return;
+            }
+            watching = true;
+            armed = true;
+            handler.removeCallbacks(cekSuhu);
+            handler.postDelayed(cekSuhu, 3000);
+        }
 
         @JavascriptInterface
         public String execRoot(String cmd) {
@@ -173,20 +231,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void launchApp(String pkg) {
             try {
-                if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(MainActivity.this)) {
-                    Intent izin = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                            Uri.parse("package:" + getPackageName()));
-                    startActivity(izin);
-                    return;
-                }
+                startWatch();
                 Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
                 if (i != null) {
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     startActivity(i);
-                    watching = true;
-                    armed = true;
-                    handler.removeCallbacks(cekSuhu);
-                    handler.postDelayed(cekSuhu, 3000);
                 }
             } catch (Exception e) {
             }
