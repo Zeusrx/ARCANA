@@ -41,8 +41,15 @@ detail(){
 }
 
 stop_watcher(){
+  # bunuh watcher dari pidfile
   [ -f "$PIDF" ] && kill -9 $(cat "$PIDF") 2>/dev/null
   rm -f "$PIDF"
+  # bunuh SEMUA watcher lama yang numpuk.
+  # yang dicocokkan cuma proses script-nya langsung,
+  # bukan shell su yang lagi manggil script ini
+  for p in $(pgrep -f "sh .*/profile.sh" 2>/dev/null); do
+    [ "$p" != "$$" ] && [ "$p" != "$PPID" ] && kill -9 $p 2>/dev/null
+  done
   for p in $(ps -A 2>/dev/null | grep profile.sh | grep -v grep | awk '{print $2}'); do
     [ "$p" != "$$" ] && [ "$p" != "$PPID" ] && kill -9 $p 2>/dev/null
   done
