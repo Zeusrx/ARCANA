@@ -20,7 +20,6 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.util.Base64;
 import android.view.Gravity;
-import android.view.View;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
@@ -60,12 +59,6 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
-            Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:" + getPackageName()));
-            startActivity(i);
-        }
-
         web = new WebView(this);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -81,7 +74,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        // Balik ke Arcana = keluar game, pemantau mati
         watching = false;
         handler.removeCallbacks(cekSuhu);
         sembunyiPopup();
@@ -121,7 +113,6 @@ public class MainActivity extends Activity {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
                 PixelFormat.TRANSLUCENT);
-        // Atas, agak ke kiri dari tengah: celah antara daftar tim dan compass
         p.gravity = Gravity.TOP | Gravity.START;
         p.x = 420;
         p.y = 24;
@@ -182,18 +173,22 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void launchApp(String pkg) {
             try {
+                if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(MainActivity.this)) {
+                    Intent izin = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:" + getPackageName()));
+                    startActivity(izin);
+                    return;
+                }
                 Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
                 if (i != null) {
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     startActivity(i);
-                    // Pencet PLAY = pemantau suhu mulai kerja
                     watching = true;
                     armed = true;
                     handler.removeCallbacks(cekSuhu);
                     handler.postDelayed(cekSuhu, 3000);
                 }
             } catch (Exception e) {
-                // game tidak ketemu, diamkan saja
             }
         }
     }
