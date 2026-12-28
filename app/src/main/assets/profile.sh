@@ -1,6 +1,9 @@
 #!/system/bin/sh
 # ============================================
-# ARCANA - Poco F1 (beryllium)
+# ARCANA v5 - Poco F1 (beryllium)
+# target suhu baterai: main 48-49C, jangan sentuh 50
+# turun merayap: CPU 1 step/15dtk, GPU 1 step/30dtk
+# pendamping: lantai bus cpubw/llcc/mincpubw + adrenoboost
 # pakai: profile.sh balance|performance|gaming|status
 # ============================================
 
@@ -37,7 +40,6 @@ detail(){
   echo "GPU: $(getv $GDEV/min_freq) - $(getv $GDEV/max_freq) ($(getv $GDEV/governor))"
   echo "top-app cpus: $(getv /dev/cpuset/top-app/cpus)"
   echo "uclamp.min top: $(getv /dev/cpuset/top-app/uclamp.min)"
-  echo "stune boost top: $(getv /dev/stune/top-app/schedtune.boost)"
   echo "Mode $(echo $1 | tr a-z A-Z) aktif"
 }
 
@@ -78,18 +80,19 @@ set_freq(){
   kunci
 }
 
-# tuning scheduler + governor, ngikutin referensi perfd-opt:
-# min diangkat, max ditahan, naik cepat, game dianggap beban berat
 tune(){
   case "$1" in
     balance)
-      RATE=2000; IOWAIT=0; UMIN=50; STUNE=0; BGMAX=0
+      RATE=2000; IOWAIT=0; UMIN=50;  BGMAX=0
+      CPUBW=8132;  LLCC=2597; MINCPU=762;  ADRENO=1
       ;;
     performance)
-      RATE=500; IOWAIT=1; UMIN=80; STUNE=20; BGMAX=50
+      RATE=500;  IOWAIT=1; UMIN=90;  BGMAX=50
+      CPUBW=9155;  LLCC=3879; MINCPU=2597; ADRENO=2
       ;;
     gaming)
-      RATE=500; IOWAIT=1; UMIN=100; STUNE=50; BGMAX=30
+      RATE=500;  IOWAIT=1; UMIN=100; BGMAX=30
+      CPUBW=12298; LLCC=4943; MINCPU=3879; ADRENO=3
       ;;
   esac
   for c in $LITTLE $BIG; do
@@ -102,14 +105,31 @@ tune(){
   setv /dev/cpuset/top-app/uclamp.latency_sensitive 1
   setv /dev/cpuset/background/uclamp.max $BGMAX
   setv /dev/cpuset/system-background/uclamp.max $BGMAX
-  setv /dev/stune/top-app/schedtune.boost $STUNE
-  setv /dev/stune/top-app/schedtune.prefer_idle 1
-  setv /dev/stune/background/schedtune.boost 0
+  # pendamping: lantai bus diangkat biar streaming tekstur nggak nunggu
+  setv /sys/class/devfreq/soc:qcom,cpubw/min_freq $CPUBW
+  setv /sys/class/devfreq/soc:qcom,llccbw/min_freq $LLCC
+  setv /sys/class/devfreq/soc:qcom,mincpubw/min_freq $MINCPU
+  setv $GDEV/adrenoboost $ADRENO
+}
+
+# daftar step kecil ke besar, index = posisi plafon sekarang
+BIG_STEPS="2169600 2246400 2323200 2400000 2476800 2553600 2649600 2803200"
+GPU_STEPS="430000000 520000000 596000000 670000000 710000000"
+
+step_ke(){
+  i=0
+  for s in $1; do
+    [ "$i" -eq "$2" ] && { echo "$s"; return; }
+    i=$((i + 1))
+  done
 }
 
 watcher(){
   GOV=$(pick_gov)
-  REM=0
+  BIDX=6
+  GIDX=3
+  HITUNG=0
+  BT_LALU=0
   while true; do
     T=$(getv /sys/class/thermal/thermal_zone0/temp)
     [ -z "$T" ] && T=0
@@ -127,12 +147,54 @@ watcher(){
         SWAP=60; BOOST=0
         ;;
       performance)
-        # rata di step terdekat 2,60 GHz, nggak ada transisi
-        BIG_MIN=1766400; BIG_MAX=2553600
+        # target plafon dari suhu baterai
+        if   [ "$BT" -lt 425 ]; then BTGT=7; GTGT=4; UMIN=100
+        elif [ "$BT" -lt 445 ]; then BTGT=6; GTGT=3; UMIN=90
+        elif [ "$BT" -lt 465 ]; then BTGT=5; GTGT=2; UMIN=90
+        elif [ "$BT" -lt 480 ]; then BTGT=4; GTGT=2; UMIN=85
+        elif [ "$BT" -lt 490 ]; then BTGT=3; GTGT=1; UMIN=80
+        elif [ "$BT" -lt 495 ]; then BTGT=2; GTGT=1; UMIN=80
+        else BTGT=0; GTGT=0; UMIN=80
+        fi
+        # antisipasi tren naik ngebut
+        if [ "$BT_LALU" -gt 0 ] && [ $((BT - BT_LALU)) -ge 2 ] && [ "$BTGT" -gt 0 ]; then
+          BTGT=$((BTGT - 1))
+        fi
+        # jaga SoC
+        if   [ "$T" -ge 85 ]; then BTGT=0; GTGT=0
+        elif [ "$T" -ge 80 ] && [ "$BTGT" -gt 0 ]; then BTGT=$((BTGT - 1))
+        fi
+        # lagi ngecas, lebih hati-hati
+        if [ "$(getv $BAT/status)" = "Charging" ] && [ "$BTGT" -gt 0 ]; then
+          BTGT=$((BTGT - 1))
+        fi
+
+        HITUNG=$((HITUNG + 1))
+        # CPU TURUN merayap: darurat tiap putaran, normal tiap 5 (15 dtk)
+        if [ "$BIDX" -gt "$BTGT" ]; then
+          if [ "$BT" -ge 495 ] || [ $((HITUNG % 5)) -eq 0 ]; then
+            BIDX=$((BIDX - 1))
+          fi
+        # CPU NAIK lebih cepat: tiap 2 putaran (6 dtk)
+        elif [ "$BIDX" -lt "$BTGT" ] && [ $((HITUNG % 2)) -eq 0 ]; then
+          BIDX=$((BIDX + 1))
+        fi
+        # GPU TURUN paling pelan: tiap 10 putaran (30 dtk)
+        if [ "$GIDX" -gt "$GTGT" ]; then
+          if [ "$BT" -ge 495 ] || [ $((HITUNG % 10)) -eq 0 ]; then
+            GIDX=$((GIDX - 1))
+          fi
+        elif [ "$GIDX" -lt "$GTGT" ] && [ $((HITUNG % 2)) -eq 0 ]; then
+          GIDX=$((GIDX + 1))
+        fi
+
+        BIG_MIN=1766400; BIG_MAX=$(step_ke "$BIG_STEPS" $BIDX)
         LIT_MIN=1113600; LIT_MAX=1766400
-        GPU_MIN=430000000; GPU_MAX=596000000
+        GPU_MIN=430000000; GPU_MAX=$(step_ke "$GPU_STEPS" $GIDX)
         CPU_GOV=$GOV; GPU_GOV=msm-adreno-tz
         SWAP=30; BOOST=1
+        [ "$(getv /dev/cpuset/top-app/uclamp.min)" != "$UMIN.00" ] && \
+          setv /dev/cpuset/top-app/uclamp.min $UMIN
         ;;
       gaming)
         BIG_MIN=2803200; BIG_MAX=2803200
@@ -145,17 +207,8 @@ watcher(){
         exit 0
         ;;
     esac
+    BT_LALU=$BT
 
-    # rem darurat sekali saja, lepas kalau sudah adem ke 47,5C
-    if [ "$BT" -ge 485 ]; then
-      REM=1
-    elif [ "$BT" -lt 475 ]; then
-      REM=0
-    fi
-    if [ "$REM" -eq 1 ]; then
-      [ "$BIG_MAX" -gt 2323200 ] && BIG_MAX=2323200
-      [ "$GPU_MAX" -gt 520000000 ] && GPU_MAX=520000000
-    fi
     [ "$BIG_MIN" -gt "$BIG_MAX" ] && BIG_MIN=$BIG_MAX
     [ "$GPU_MIN" -gt "$GPU_MAX" ] && GPU_MIN=$GPU_MAX
 
@@ -170,7 +223,7 @@ watcher(){
     [ "$(getv /proc/sys/vm/swappiness)" != "$SWAP" ] && setv /proc/sys/vm/swappiness $SWAP
     [ "$(getv /proc/sys/kernel/sched_boost)" != "$BOOST" ] && setv /proc/sys/kernel/sched_boost $BOOST
 
-    echo "$(date +%H:%M:%S) $STATE T=$T gov=$(getv $BIG/scaling_governor) cpu=$(getv $BIG/scaling_cur_freq) min=$(getv $BIG/scaling_min_freq) max=$(getv $BIG/scaling_max_freq) gpu=$(getv $GPU/gpuclk) gpugov=$(getv $GDEV/governor) bt=$BT rem=$REM" >> "$LOG"
+    echo "$(date +%H:%M:%S) $STATE T=$T gov=$(getv $BIG/scaling_governor) cpu=$(getv $BIG/scaling_cur_freq) min=$(getv $BIG/scaling_min_freq) max=$(getv $BIG/scaling_max_freq) gpu=$(getv $GPU/gpuclk) gpugov=$(getv $GDEV/governor) bt=$BT bidx=$BIDX gidx=$GIDX" >> "$LOG"
     sleep 3
   done
 }
@@ -205,9 +258,7 @@ case "$1" in
     setv /proc/sys/vm/swappiness 60
     setv /proc/sys/vm/vfs_cache_pressure 100
     setv /proc/sys/kernel/sched_boost 0
-    for q in /sys/block/*/queue/scheduler; do
-      setv "$q" mq-deadline
-    done
+    for q in /sys/block/*/queue/scheduler; do setv "$q" mq-deadline; done
     echo "balance" > "$STATEF"
     start_watcher
     detail balance
@@ -220,17 +271,13 @@ case "$1" in
     setv $BIG/scaling_governor $GOV
     setv $LITTLE/scaling_governor $GOV
     setv $GDEV/governor msm-adreno-tz
-    set_freq 1766400 2553600 1113600 1766400 430000000 596000000
+    set_freq 1766400 2649600 1113600 1766400 430000000 670000000
     tune performance
     setv /proc/sys/vm/swappiness 30
     setv /proc/sys/vm/vfs_cache_pressure 75
     setv /proc/sys/kernel/sched_boost 1
-    for q in /sys/block/*/queue/scheduler; do
-      setv "$q" mq-deadline
-    done
-    for r in /sys/block/*/queue/read_ahead_kb; do
-      setv "$r" 256
-    done
+    for q in /sys/block/*/queue/scheduler; do setv "$q" mq-deadline; done
+    for r in /sys/block/*/queue/read_ahead_kb; do setv "$r" 256; done
     echo "performance" > "$STATEF"
     start_watcher
     detail performance
@@ -247,12 +294,8 @@ case "$1" in
     setv /proc/sys/vm/swappiness 10
     setv /proc/sys/vm/vfs_cache_pressure 50
     setv /proc/sys/kernel/sched_boost 1
-    for q in /sys/block/*/queue/scheduler; do
-      setv "$q" mq-deadline
-    done
-    for r in /sys/block/*/queue/read_ahead_kb; do
-      setv "$r" 512
-    done
+    for q in /sys/block/*/queue/scheduler; do setv "$q" mq-deadline; done
+    for r in /sys/block/*/queue/read_ahead_kb; do setv "$r" 512; done
     echo "gaming" > "$STATEF"
     start_watcher
     detail gaming
