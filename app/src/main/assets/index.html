@@ -87,6 +87,21 @@ body:before{content:"";position:fixed;inset:0;background:linear-gradient(90deg,r
 .tgl.on .sw{background:#ff1a1a}
 .tgl.on .sw:after{left:14px;background:#fff}
 .tgl input{width:44px;min-width:0;accent-color:#ff1a1a}
+/* Efek tombol beneran */
+button,.card,.tgl,.addCard,.appItem,#side div{
+  transition:transform .08s ease,filter .08s ease;
+  cursor:pointer;
+  user-select:none;
+  -webkit-user-select:none;
+}
+button:active,.card:active,.tgl:active,.addCard:active,.appItem:active,#side div:active{
+  transform:scale(.94);
+  filter:brightness(1.5);
+}
+.card{transition:width .3s,opacity .3s,transform .08s ease,filter .08s ease}
+.card:active{transform:scale(.97)}
+.play:active{transform:scale(.96)}
+.mode button:active{transform:scale(.85)}
 </style>
 </head>
 <body>
@@ -538,6 +553,33 @@ function refresh(){
 }
 refresh();
 setInterval(refresh,1000);
+</script>
+<script>
+// Suara klik "tek" ala PUBG + getar halus
+var actx=null;
+function tek(){
+  try{
+    if(!actx)actx=new (window.AudioContext||window.webkitAudioContext)();
+    if(actx.state==="suspended")actx.resume();
+    if(navigator.vibrate)navigator.vibrate(8);
+    var t=actx.currentTime;
+    var osc=actx.createOscillator();
+    var gain=actx.createGain();
+    osc.type="square";
+    osc.frequency.setValueAtTime(1900,t);
+    osc.frequency.exponentialRampToValueAtTime(900,t+0.03);
+    gain.gain.setValueAtTime(0.15,t);
+    gain.gain.exponentialRampToValueAtTime(0.001,t+0.045);
+    osc.connect(gain);
+    gain.connect(actx.destination);
+    osc.start(t);
+    osc.stop(t+0.05);
+  }catch(e){}
+}
+document.addEventListener("click",function(e){
+  if(e.target.closest("input"))return;
+  if(e.target.closest("button,.card,.tgl,.addCard,.appItem,#side div"))tek();
+},true);
 </script>
 </body>
 </html>
