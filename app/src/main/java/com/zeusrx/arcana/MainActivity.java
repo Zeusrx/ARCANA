@@ -4,11 +4,12 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.ApplicationInfo;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
-import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.AdaptiveIconDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -262,16 +263,37 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String getAppIcon(String pkg) {
             try {
-                Drawable d = getPackageManager().getApplicationIcon(pkg);
-                Bitmap b;
-                if (d instanceof BitmapDrawable) {
-                    b = ((BitmapDrawable) d).getBitmap();
+                Drawable d = null;
+                try {
+                    ApplicationInfo info = getPackageManager().getApplicationInfo(pkg, 0);
+                    d = info.loadIcon(getPackageManager());
+                } catch (Exception e) {
+                }
+                if (d == null) {
+                    d = getPackageManager().getApplicationIcon(pkg);
+                }
+
+                Bitmap b = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888);
+                Canvas c = new Canvas(b);
+
+                if (Build.VERSION.SDK_INT >= 26 && d instanceof AdaptiveIconDrawable) {
+                    AdaptiveIconDrawable ad = (AdaptiveIconDrawable) d;
+                    Drawable bg = ad.getBackground();
+                    Drawable fg = ad.getForeground();
+                    if (bg != null) {
+                        bg.setBounds(0, 0, 192, 192);
+                        bg.draw(c);
+                    }
+                    if (fg != null) {
+                        int inset = Math.round(192 * 0.18f);
+                        fg.setBounds(-inset, -inset, 192 + inset, 192 + inset);
+                        fg.draw(c);
+                    }
                 } else {
-                    b = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888);
-                    Canvas c = new Canvas(b);
                     d.setBounds(0, 0, 192, 192);
                     d.draw(c);
                 }
+
                 ByteArrayOutputStream stream = new ByteArrayOutputStream();
                 b.compress(Bitmap.CompressFormat.PNG, 100, stream);
                 return Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP);
