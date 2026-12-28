@@ -183,16 +183,18 @@ var SCRIPT="";
 var modes=["balance","performance","gaming"];
 var modeSubs=["COOL AND EFFICIENT","FAST AND STABLE","MAX PERFORMANCE"];
 var govHarusnya={balance:["reflex","walt","schedutil","powersave","conservative"],performance:["reflex","walt","schedutil","performance"],gaming:["performance"]};
+var maxHarusnya={balance:1996800,performance:2803200,gaming:2803200};
 var idx=2;
 try{
   var modeSimpanan=parseInt(localStorage.getItem("arcana_mode")||"2");
   if(modeSimpanan>=0&&modeSimpanan<modes.length)idx=modeSimpanan;
 }catch(e){}
-var govNow="-",chipNow="-",battTempNow="-",battNow="-";
+var govNow="-",maxNow=0,chipNow="-",battTempNow="-",battNow="-";
 var detailTimer=null;
 var detailBaruDibuka=0;
 var hist=[];
 var smooth=null;
+var prevCpu=null;
 var games=[
   {nama:"PUBG MOBILE",pkg:"com.tencent.ig",c1:"#7a4a12",c2:"#1a0e02"},
   {nama:"MOBILE LEGENDS",pkg:"com.mobile.legends",c1:"#123a7a",c2:"#02081a"},
@@ -261,7 +263,9 @@ function updateStatus(){
   var m=modes[idx];
   var s=el("status");
   if(govNow==="-"){s.textContent="● NGECEK MODE...";s.className="";return;}
-  var cocok=govHarusnya[m].indexOf(govNow)>-1;
+  var govCocok=govHarusnya[m].indexOf(govNow)>-1;
+  var maxCocok=maxNow>0&&maxNow<=maxHarusnya[m];
+  var cocok=govCocok&&maxCocok;
   s.className=cocok?"ok":"bad";
   s.textContent="● "+m.toUpperCase()+(cocok?" AKTIF":" BELUM NERAP")+" • GOV "+govNow;
 }
@@ -466,7 +470,8 @@ el("ramBtn").onclick=function(){
   log("Bersihin RAM...");
   showDetail("Bersihin RAM...");
   var self=this;
-  exec("A=$(grep MemAvailable /proc/meminfo | awk '{print $2}'); for p in $(pm list packages -3 | cut -d: -f2); do case $p in *kernelsu*|*magisk*|*launcher*|*inputmethod*|*keyboard*) ;; *) am force-stop $p;; esac; done; sync; echo 3 > /proc/sys/vm/drop_caches; sleep 1; B=$(grep MemAvailable /proc/meminfo | awk '{print $2}'); echo $A $B",function(out){
+  var aman=games.map(function(g){return g.pkg;}).join("|");
+  exec("A=$(grep MemAvailable /proc/meminfo | awk '{print $2}'); for p in $(pm list packages -3 | cut -d: -f2); do case $p in *kernelsu*|*magisk*|*launcher*|*inputmethod*|*keyboard*|com.zeusrx.arcana) ;; *) echo \"$p\" | grep -qxE '"+aman+"' || am force-stop $p;; esac; done; sync; echo 3 > /proc/sys/vm/drop_caches; sleep 1; B=$(grep MemAvailable /proc/meminfo | awk '{print $2}'); echo $A $B",function(out){
     var p=out.trim().split(" ");
     var naik=Math.round((p[1]-p[0])/1024);
     log("RAM bersih, bebas naik "+naik+" MB");
@@ -480,7 +485,7 @@ try{
 }catch(e){}
 el("bright").onchange=function(){
   try{localStorage.setItem("arcana_bright",this.value);}catch(e){}
-  exec("settings put system screen_brightness "+this.value,function(){});
+  exec("settings put system screen_brightness_mode 0; settings put system screen_brightness "+this.value,function(){});
 };
 var hue=0;
 var sideItems=el("side").children;
@@ -510,6 +515,8 @@ for(var s=0;s<sideItems.length;s++){
 function refresh(){
   var cmd=[
     "echo cpu=$(cat /sys/devices/system/cpu/cpufreq/policy4/scaling_cur_freq 2>/dev/null)",
+    "echo cpumax=$(cat /sys/devices/system/cpu/cpufreq/policy4/scaling_max_freq 2>/dev/null)",
+    "echo cpustat=$(head -1 /proc/stat)",
     "echo gpu=$(cat /sys/class/kgsl/kgsl-3d0/devfreq/cur_freq 2>/dev/null)",
     "echo gload=$(cat /sys/class/kgsl/kgsl-3d0/gpubusy 2>/dev/null | awk '{print ($2>0)?int($1*100/$2):0}')",
     "echo gov=$(cat /sys/devices/system/cpu/cpufreq/policy4/scaling_governor 2>/dev/null)",
@@ -523,10 +530,28 @@ function refresh(){
   ].join("; ");
   exec(cmd,function(out){
     var d={};
-    out.trim().split("\n").forEach(function(l){var p=l.split("=");d[p[0]]=p[1];});
-    var cp=0,gp=0;
-    if(d.cpu){cp=Math.min(100,Math.round(d.cpu/28000));el("cpuPct").textContent=cp+"%";el("cpuVal").textContent=(d.cpu/1000000).toFixed(2)+" GHz";el("cpuBar").style.width=cp+"%";}
-    if(d.gpu){gp=Math.min(100,Math.round(d.gpu/7800000));el("gpuPct").textContent=gp+"%";el("gpuVal").textContent=Math.round(d.gpu/1000000)+" MHz";el("gpuBar").style.width=gp+"%";}
+    out.trim().split("\n").forEach(function(l){
+      var p=l.indexOf("=");
+      if(p>0)d[l.slice(0,p)]=l.slice(p+1);
+    });
+    var cp=0,gp=parseInt(d.gload)||0;
+    if(d.cpustat){
+      var f=d.cpustat.split(/\s+/).slice(1).map(Number);
+      var idle=f[3]+(f[4]||0);
+      var total=f.reduce(function(a,b){return a+b;},0);
+      if(prevCpu&&total>prevCpu.total){
+        cp=Math.round(100*(1-(idle-prevCpu.idle)/(total-prevCpu.total)));
+        cp=Math.max(0,Math.min(100,cp));
+      }
+      prevCpu={idle:idle,total:total};
+    }
+    el("cpuPct").textContent=cp+"%";
+    el("cpuBar").style.width=cp+"%";
+    if(d.cpu)el("cpuVal").textContent=(d.cpu/1000000).toFixed(2)+" GHz";
+    if(d.cpumax){maxNow=parseInt(d.cpumax)||0;updateStatus();}
+    el("gpuPct").textContent=gp+"%";
+    el("gpuBar").style.width=gp+"%";
+    if(d.gpu)el("gpuVal").textContent=Math.round(d.gpu/1000000)+" MHz";
     var nilai=(cp+gp)/2;
     smooth=(smooth===null)?nilai:smooth+(nilai-smooth)*0.25;
     hist.push(smooth);
@@ -548,7 +573,7 @@ function refresh(){
       el("ramPct").textContent=rp+"%";
       el("ramBar").style.width=rp+"%";
     }
-    el("topLoad").textContent=(parseInt(d.gload)||0)+"%";
+    el("topLoad").textContent=gp+"%";
   });
 }
 refresh();
@@ -565,18 +590,33 @@ function tek(){
     var t=actx.currentTime;
     var osc=actx.createOscillator();
     var gain=actx.createGain();
-    osc.type="square";
-    osc.frequency.setValueAtTime(1900,t);
-    osc.frequency.exponentialRampToValueAtTime(900,t+0.03);
-    gain.gain.setValueAtTime(0.15,t);
-    gain.gain.exponentialRampToValueAtTime(0.001,t+0.045);
+    osc.type="sine";
+    osc.frequency.setValueAtTime(650,t);
+    osc.frequency.exponentialRampToValueAtTime(220,t+0.04);
+    gain.gain.setValueAtTime(0.25,t);
+    gain.gain.exponentialRampToValueAtTime(0.001,t+0.05);
     osc.connect(gain);
     gain.connect(actx.destination);
     osc.start(t);
-    osc.stop(t+0.05);
+    osc.stop(t+0.06);
+    var buf=actx.createBuffer(1,actx.sampleRate*0.02,actx.sampleRate);
+    var data=buf.getChannelData(0);
+    for(var i=0;i<data.length;i++)data[i]=(Math.random()*2-1)*(1-i/data.length);
+    var noise=actx.createBufferSource();
+    noise.buffer=buf;
+    var hp=actx.createBiquadFilter();
+    hp.type="highpass";
+    hp.frequency.value=2500;
+    var ng=actx.createGain();
+    ng.gain.value=0.12;
+    noise.connect(hp);
+    hp.connect(ng);
+    ng.connect(actx.destination);
+    noise.start(t);
   }catch(e){}
 }
 document.addEventListener("click",function(e){
+  if(!e.isTrusted)return;
   if(e.target.closest("input"))return;
   if(e.target.closest("button,.card,.tgl,.addCard,.appItem,#side div"))tek();
 },true);
