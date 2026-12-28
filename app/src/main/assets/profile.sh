@@ -61,7 +61,7 @@ set_freq(){
 }
 
 watcher(){
-  LAST=""
+  GOV=$(pick_gov)
   while true; do
     T=$(getv /sys/class/thermal/thermal_zone0/temp)
     [ -z "$T" ] && T=0
@@ -71,35 +71,59 @@ watcher(){
     STATE=$(getv "$STATEF")
 
     case "$STATE" in
+      balance)
+        BIG_MIN=825600;  BIG_MAX=1996800
+        LIT_MIN=576000;  LIT_MAX=1420800
+        GPU_MIN=257000000; GPU_MAX=430000000
+        CPU_GOV=$GOV; GPU_GOV=msm-adreno-tz
+        SWAP=60; BOOST=0
+        ;;
       performance)
-        BIG_MIN=1459200; LIT_MIN=1056000
-        GPU_MIN=430000000; GPU_MAX=596000000
+        BIG_MIN=1996800; BIG_MAX=2803200
+        LIT_MIN=1420800; LIT_MAX=1766400
+        GPU_MIN=520000000; GPU_MAX=670000000
+        CPU_GOV=$GOV; GPU_GOV=msm-adreno-tz
+        SWAP=30; BOOST=1
+        ;;
+      gaming)
+        BIG_MIN=2803200; BIG_MAX=2803200
+        LIT_MIN=1766400; LIT_MAX=1766400
+        GPU_MIN=710000000; GPU_MAX=710000000
+        CPU_GOV=performance; GPU_GOV=performance
+        SWAP=10; BOOST=1
         ;;
       *)
-        BIG_MIN=2803200; LIT_MIN=1766400
-        GPU_MIN=710000000; GPU_MAX=710000000
+        exit 0
         ;;
     esac
-    BIG_MAX=2803200; LIT_MAX=1766400
 
     # rem bertahap, suhu baterai x10: 480 = 48,0C
     if [ "$BT" -ge 495 ]; then
-      BIG_MAX=2323200; GPU_MAX=430000000
+      [ "$BIG_MAX" -gt 2323200 ] && BIG_MAX=2323200
+      [ "$GPU_MAX" -gt 430000000 ] && GPU_MAX=430000000
     elif [ "$BT" -ge 485 ]; then
-      BIG_MAX=2553600; GPU_MAX=596000000
+      [ "$BIG_MAX" -gt 2553600 ] && BIG_MAX=2553600
+      [ "$GPU_MAX" -gt 596000000 ] && GPU_MAX=596000000
     elif [ "$BT" -ge 480 ]; then
-      BIG_MAX=2649600
+      [ "$BIG_MAX" -gt 2649600 ] && BIG_MAX=2649600
       [ "$GPU_MAX" -gt 670000000 ] && GPU_MAX=670000000
     fi
     [ "$BIG_MIN" -gt "$BIG_MAX" ] && BIG_MIN=$BIG_MAX
     [ "$GPU_MIN" -gt "$GPU_MAX" ] && GPU_MIN=$GPU_MAX
 
-    # cuma nulis sysfs kalau ada yang berubah
+    # jaga frekuensi: cek kondisi asli, bukan ingatan
+    ASLI="$(getv $BIG/scaling_min_freq) $(getv $BIG/scaling_max_freq) $(getv $LITTLE/scaling_min_freq) $(getv $LITTLE/scaling_max_freq) $(getv $GDEV/min_freq) $(getv $GDEV/max_freq)"
     NOW="$BIG_MIN $BIG_MAX $LIT_MIN $LIT_MAX $GPU_MIN $GPU_MAX"
-    if [ "$NOW" != "$LAST" ]; then
-      set_freq $BIG_MIN $BIG_MAX $LIT_MIN $LIT_MAX $GPU_MIN $GPU_MAX
-      LAST="$NOW"
-    fi
+    [ "$ASLI" != "$NOW" ] && set_freq $BIG_MIN $BIG_MAX $LIT_MIN $LIT_MAX $GPU_MIN $GPU_MAX
+
+    # jaga governor CPU dan GPU
+    [ "$(getv $BIG/scaling_governor)" != "$CPU_GOV" ] && setv $BIG/scaling_governor $CPU_GOV
+    [ "$(getv $LITTLE/scaling_governor)" != "$CPU_GOV" ] && setv $LITTLE/scaling_governor $CPU_GOV
+    [ "$(getv $GDEV/governor)" != "$GPU_GOV" ] && setv $GDEV/governor $GPU_GOV
+
+    # jaga swappiness dan sched_boost
+    [ "$(getv /proc/sys/vm/swappiness)" != "$SWAP" ] && setv /proc/sys/vm/swappiness $SWAP
+    [ "$(getv /proc/sys/kernel/sched_boost)" != "$BOOST" ] && setv /proc/sys/kernel/sched_boost $BOOST
 
     echo "$(date +%H:%M:%S) $STATE T=$T gov=$(getv $BIG/scaling_governor) cpu=$(getv $BIG/scaling_cur_freq) max=$(getv $BIG/scaling_max_freq) gpu=$(getv $GPU/gpuclk) gpugov=$(getv $GDEV/governor) bt=$BT" >> "$LOG"
     sleep 3
@@ -107,7 +131,6 @@ watcher(){
 }
 
 start_watcher(){
-  # rotasi log: lewat 1MB, sisain 500 baris terakhir
   if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 1048576 ]; then
     tail -500 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
   fi
@@ -132,7 +155,6 @@ case "$1" in
     setv $BIG/scaling_governor $GOV
     setv $LITTLE/scaling_governor $GOV
     setv $GDEV/governor msm-adreno-tz
-    # balance beneran adem: big dibatasi 1,99GHz, little 1,42GHz
     set_freq 825600 1996800 576000 1420800 257000000 430000000
     setv /proc/sys/vm/swappiness 60
     setv /proc/sys/vm/vfs_cache_pressure 100
@@ -141,6 +163,7 @@ case "$1" in
       setv "$q" mq-deadline
     done
     echo "balance" > "$STATEF"
+    start_watcher
     detail balance
     ;;
 
@@ -151,7 +174,7 @@ case "$1" in
     setv $BIG/scaling_governor $GOV
     setv $LITTLE/scaling_governor $GOV
     setv $GDEV/governor msm-adreno-tz
-    set_freq 1459200 2803200 1056000 1766400 430000000 596000000
+    set_freq 1996800 2803200 1420800 1766400 520000000 670000000
     setv /proc/sys/vm/swappiness 30
     setv /proc/sys/vm/vfs_cache_pressure 75
     setv /proc/sys/kernel/sched_boost 1
