@@ -87,7 +87,6 @@ body:before{content:"";position:fixed;inset:0;background:linear-gradient(90deg,r
 .tgl.on .sw{background:#ff1a1a}
 .tgl.on .sw:after{left:14px;background:#fff}
 .tgl input{width:44px;min-width:0;accent-color:#ff1a1a}
-/* Efek tombol beneran */
 button,.card,.tgl,.addCard,.appItem,#side div{
   transition:transform .08s ease,filter .08s ease;
   cursor:pointer;
@@ -108,9 +107,9 @@ button:active,.card:active,.tgl:active,.addCard:active,.appItem:active,#side div
 <div class="wrap">
   <div class="side" id="side">
     <div class="on" data-act="home"><span>⌂</span>Home</div>
-    <div data-act="monitor"><span>📊</span>Monitor</div>
-    <div data-act="thermal"><span>🌡️</span>Thermal</div>
-    <div data-act="battery"><span>🔋</span>Battery</div>
+    <div data-act="ping"><span>📶</span>Ping</div>
+    <div data-act="log"><span>📜</span>Log</div>
+    <div data-act="cooldown"><span>🧊</span>Cooldown</div>
     <div data-act="display"><span>🖥️</span>Display</div>
     <div data-act="rgb"><span>🌈</span>RGB FX</div>
     <div data-act="profile"><span>👤</span>Profile</div>
@@ -267,7 +266,7 @@ function updateStatus(){
   var maxCocok=maxNow>0&&maxNow<=maxHarusnya[m];
   var cocok=govCocok&&maxCocok;
   s.className=cocok?"ok":"bad";
-  s.textContent="● "+m.toUpperCase()+(cocok?" AKTIF":" BELUM NERAP")+" • GOV "+govNow;
+  s.textContent="● "+m.toUpperCase()+(cocok?" AKTIF":" BELUM NERAP");
 }
 tampilMode();
 ["bg.jpg","bg.png","background.jpg","background.png","bg.webp"].forEach(function(f){
@@ -465,15 +464,20 @@ el("cacheBtn").onclick=function(){
     self.classList.remove("on");
   });
 };
+function bersihinRam(cb){
+  var aman=games.map(function(g){return g.pkg;}).join("|");
+  exec("A=$(grep MemAvailable /proc/meminfo | awk '{print $2}'); for p in $(pm list packages -3 | cut -d: -f2); do case $p in *kernelsu*|*magisk*|*launcher*|*inputmethod*|*keyboard*|com.zeusrx.arcana) ;; *) echo \"$p\" | grep -qxE '"+aman+"' || am force-stop $p;; esac; done; sync; echo 3 > /proc/sys/vm/drop_caches; sleep 1; B=$(grep MemAvailable /proc/meminfo | awk '{print $2}'); echo $A $B",function(out){
+    var p=out.trim().split(" ");
+    var naik=Math.round((p[1]-p[0])/1024);
+    if(cb)cb(naik);
+  });
+}
 el("ramBtn").onclick=function(){
   this.classList.add("on");
   log("Bersihin RAM...");
   showDetail("Bersihin RAM...");
   var self=this;
-  var aman=games.map(function(g){return g.pkg;}).join("|");
-  exec("A=$(grep MemAvailable /proc/meminfo | awk '{print $2}'); for p in $(pm list packages -3 | cut -d: -f2); do case $p in *kernelsu*|*magisk*|*launcher*|*inputmethod*|*keyboard*|com.zeusrx.arcana) ;; *) echo \"$p\" | grep -qxE '"+aman+"' || am force-stop $p;; esac; done; sync; echo 3 > /proc/sys/vm/drop_caches; sleep 1; B=$(grep MemAvailable /proc/meminfo | awk '{print $2}'); echo $A $B",function(out){
-    var p=out.trim().split(" ");
-    var naik=Math.round((p[1]-p[0])/1024);
+  bersihinRam(function(naik){
     log("RAM bersih, bebas naik "+naik+" MB");
     showDetail("Clean RAM selesai\nBebas naik: "+naik+" MB");
     self.classList.remove("on");
@@ -487,6 +491,40 @@ el("bright").onchange=function(){
   try{localStorage.setItem("arcana_bright",this.value);}catch(e){}
   exec("settings put system screen_brightness_mode 0; settings put system screen_brightness "+this.value,function(){});
 };
+function cekPing(){
+  log("Ngecek ping...");
+  showDetail("PING\nNgukur ke 1.1.1.1, tunggu bentar...");
+  exec("ping -c 5 -W 2 1.1.1.1",function(out){
+    var m=out.match(/min\/avg\/max[^=]*=\s*([\d.]+)\/([\d.]+)\/([\d.]+)/);
+    var loss=out.match(/(\d+)% packet loss/);
+    if(!m){
+      showDetail("PING\nGagal ngukur bre, koneksi lagi putus?\n"+out.trim().slice(-200));
+      log("Ping gagal diukur");
+      return;
+    }
+    var avg=Math.round(parseFloat(m[2]));
+    var goyang=Math.round(parseFloat(m[3])-parseFloat(m[1]));
+    var nilai=avg<40?"Bagus, gas main":avg<80?"Lumayan, masih enak":avg<150?"Agak berat, hati-hati":"Busuk bre, jangan ranked dulu";
+    showDetail("PING ke 1.1.1.1\nRata-rata: "+avg+" ms\nTercepat: "+Math.round(m[1])+" ms\nTerlambat: "+Math.round(m[3])+" ms\nGoyang: "+goyang+" ms"+(loss?"\nPacket loss: "+loss[1]+"%":"")+"\n\n"+nilai);
+    log("Ping "+avg+" ms, goyang "+goyang+" ms");
+  });
+}
+function lihatLog(){
+  log("Ngambil log...");
+  showDetail("LOG\nNgambil 25 baris terakhir...");
+  exec("tail -25 /sdcard/Arcana/arcana.log 2>/dev/null || echo 'Log belum ada bre, pilih mode dulu'",function(out){
+    showDetail("LOG TERAKHIR\n"+out.trim());
+    log("Log ditampilin");
+  });
+}
+function cooldown(){
+  log("Cooldown jalan...");
+  showDetail("COOLDOWN\nBersihin background, terus pindah Balance...");
+  bersihinRam(function(naik){
+    setMode(0);
+    log("Cooldown, RAM bebas naik "+naik+" MB");
+  });
+}
 var hue=0;
 var sideItems=el("side").children;
 for(var s=0;s<sideItems.length;s++){
@@ -494,22 +532,17 @@ for(var s=0;s<sideItems.length;s++){
     for(var j=0;j<sideItems.length;j++)sideItems[j].classList.remove("on");
     this.classList.add("on");
     var act=this.getAttribute("data-act");
-    if(act==="home"){el("perfPanel").style.visibility="visible";log("Home • Mode "+modes[idx].toUpperCase());}
-    if(act==="monitor"){
-      var p=el("perfPanel");
-      var hide=p.style.visibility!=="hidden";
-      p.style.visibility=hide?"hidden":"visible";
-      log(hide?"Panel monitor disembunyiin":"Panel monitor muncul");
-    }
-    if(act==="thermal")showDetail("THERMAL\nChip: "+chipNow+"\nBaterai: "+battTempNow);
-    if(act==="battery")showDetail("BATTERY\nLevel: "+battNow+"\nSuhu: "+battTempNow);
+    if(act==="home")log("Home • Mode "+modes[idx].toUpperCase());
+    if(act==="ping")cekPing();
+    if(act==="log")lihatLog();
+    if(act==="cooldown")cooldown();
     if(act==="display")el("hzBtn").click();
     if(act==="rgb"){
       hue=(hue+70)%360;
       document.body.style.filter="hue-rotate("+hue+"deg)";
       log("RGB FX hue "+hue+"°");
     }
-    if(act==="profile")showDetail("PROFILE\nMode: "+modes[idx].toUpperCase()+"\nGovernor: "+govNow+"\nBaterai: "+battNow);
+    if(act==="profile")showDetail("PROFILE\nMode: "+modes[idx].toUpperCase()+"\nGovernor: "+govNow+"\nBaterai: "+battNow+"\nSuhu baterai: "+battTempNow+"\nSuhu chip: "+chipNow);
   };
 }
 function refresh(){
@@ -580,7 +613,6 @@ refresh();
 setInterval(refresh,1000);
 </script>
 <script>
-// Suara klik "tek" ala PUBG + getar halus
 var actx=null;
 function tek(){
   try{
