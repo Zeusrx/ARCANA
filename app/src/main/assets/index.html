@@ -197,7 +197,6 @@ var hist=[];
 var smooth=null;
 var prevCpu=null;
 var games=[
-  {nama:"PUBG MOBILE",pkg:"com.tencent.ig",c1:"#7a4a12",c2:"#1a0e02"},
   {nama:"MOBILE LEGENDS",pkg:"com.mobile.legends",c1:"#123a7a",c2:"#02081a"},
   {nama:"FREE FIRE",pkg:"com.dts.freefireth",c1:"#7a1a12",c2:"#1a0302"},
   {nama:"FREE FIRE MAX",pkg:"com.dts.freefiremax",c1:"#7a1250",c2:"#1a0210"},
@@ -221,6 +220,7 @@ var gidx=0;
 try{
   var simpanan=JSON.parse(localStorage.getItem("arcanaGames")||"null");
   if(simpanan&&simpanan.length)games=simpanan;
+  games=games.filter(function(g){return g.nama!=="PUBG MOBILE";});
   gidx=parseInt(localStorage.getItem("arcanaGidx")||"0")||0;
   if(gidx>=games.length)gidx=0;
 }catch(e){}
@@ -281,14 +281,15 @@ tampilMode();
   };
   im.src=f;
 });
-var frames=0,lastFps=performance.now();
+var frames=0,lastFps=performance.now(),fpsTerakhir=0;
 function fpsLoop(){
   frames++;
   var now=performance.now();
   if(now-lastFps>=1000){
     var fps=Math.round(frames*1000/(now-lastFps));
-    el("fpsNum").textContent=fps;
-    el("frameMs").textContent=fps?(1000/fps).toFixed(1)+" ms":"- ms";
+    if(fps>0)fpsTerakhir=fps;
+    el("fpsNum").textContent=fpsTerakhir;
+    el("frameMs").textContent=fpsTerakhir?(1000/fpsTerakhir).toFixed(1)+" ms":"- ms";
     frames=0;lastFps=now;
   }
   requestAnimationFrame(fpsLoop);
@@ -596,6 +597,7 @@ function refresh(){
     if(d.cpu)el("cpuVal").textContent=(d.cpu/1000000).toFixed(2)+" GHz";
     if(d.cpumax){maxNow=parseInt(d.cpumax)||0;updateStatus();}
     el("gpuPct").textContent=gp+"%";
+    el("topLoad").textContent=gp+"%";
     el("gpuBar").style.width=gp+"%";
     if(d.gpu)el("gpuVal").textContent=Math.round(d.gpu/1000000)+" MHz";
     var nilai=(cp+gp)/2;
@@ -619,7 +621,6 @@ function refresh(){
       el("ramPct").textContent=rp+"%";
       el("ramBar").style.width=rp+"%";
     }
-    el("topLoad").textContent=gp+"%";
   });
 }
 refresh();
