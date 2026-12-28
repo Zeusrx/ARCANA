@@ -44,7 +44,7 @@ stop_watcher(){
   [ -f "$PIDF" ] && kill -9 $(cat "$PIDF") 2>/dev/null
   rm -f "$PIDF"
   for p in $(ps -A 2>/dev/null | grep profile.sh | grep -v grep | awk '{print $2}'); do
-    [ "$p" != "$$" ] && kill -9 $p 2>/dev/null
+    [ "$p" != "$$" ] && [ "$p" != "$PPID" ] && kill -9 $p 2>/dev/null
   done
 }
 
@@ -61,10 +61,13 @@ set_freq(){
 }
 
 watcher(){
+  LAST=""
   while true; do
     T=$(getv /sys/class/thermal/thermal_zone0/temp)
-    [ -n "$T" ] && [ "$T" -gt 1000 ] && T=$((T/1000))
+    [ -z "$T" ] && T=0
+    [ "$T" -gt 1000 ] && T=$((T/1000))
     BT=$(getv $BAT/temp)
+    [ -z "$BT" ] && BT=0
     STATE=$(getv "$STATEF")
 
     case "$STATE" in
@@ -91,7 +94,12 @@ watcher(){
     [ "$BIG_MIN" -gt "$BIG_MAX" ] && BIG_MIN=$BIG_MAX
     [ "$GPU_MIN" -gt "$GPU_MAX" ] && GPU_MIN=$GPU_MAX
 
-    set_freq $BIG_MIN $BIG_MAX $LIT_MIN $LIT_MAX $GPU_MIN $GPU_MAX
+    # cuma nulis sysfs kalau ada yang berubah
+    NOW="$BIG_MIN $BIG_MAX $LIT_MIN $LIT_MAX $GPU_MIN $GPU_MAX"
+    if [ "$NOW" != "$LAST" ]; then
+      set_freq $BIG_MIN $BIG_MAX $LIT_MIN $LIT_MAX $GPU_MIN $GPU_MAX
+      LAST="$NOW"
+    fi
 
     echo "$(date +%H:%M:%S) $STATE T=$T gov=$(getv $BIG/scaling_governor) cpu=$(getv $BIG/scaling_cur_freq) max=$(getv $BIG/scaling_max_freq) gpu=$(getv $GPU/gpuclk) gpugov=$(getv $GDEV/governor) bt=$BT" >> "$LOG"
     sleep 3
@@ -184,7 +192,8 @@ case "$1" in
     detail $(getv "$STATEF")
     echo "cpu big    : $(getv $BIG/scaling_cur_freq) / max $(getv $BIG/scaling_max_freq)"
     echo "gpu        : $(getv $GPU/gpuclk) gov $(getv $GDEV/governor)"
-    echo "baterai    : $(getv $BAT/capacity)% suhu $(( $(getv $BAT/temp) / 10 ))C"
+    BT=$(getv $BAT/temp); [ -z "$BT" ] && BT=0
+    echo "baterai    : $(getv $BAT/capacity)% suhu $(( BT / 10 ))C"
     ;;
 
   *)
