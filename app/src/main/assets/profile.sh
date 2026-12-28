@@ -36,7 +36,8 @@ detail(){
   echo "Governor: $(getv $BIG/scaling_governor)"
   echo "GPU: $(getv $GDEV/min_freq) - $(getv $GDEV/max_freq) ($(getv $GDEV/governor))"
   echo "top-app cpus: $(getv /dev/cpuset/top-app/cpus)"
-  echo "swappiness: $(getv /proc/sys/vm/swappiness)"
+  echo "uclamp.min top: $(getv /dev/cpuset/top-app/uclamp.min)"
+  echo "stune boost top: $(getv /dev/stune/top-app/schedtune.boost)"
   echo "Mode $(echo $1 | tr a-z A-Z) aktif"
 }
 
@@ -77,8 +78,38 @@ set_freq(){
   kunci
 }
 
+# tuning scheduler + governor, ngikutin referensi perfd-opt:
+# min diangkat, max ditahan, naik cepat, game dianggap beban berat
+tune(){
+  case "$1" in
+    balance)
+      RATE=2000; IOWAIT=0; UMIN=50; STUNE=0; BGMAX=0
+      ;;
+    performance)
+      RATE=500; IOWAIT=1; UMIN=80; STUNE=20; BGMAX=50
+      ;;
+    gaming)
+      RATE=500; IOWAIT=1; UMIN=100; STUNE=50; BGMAX=30
+      ;;
+  esac
+  for c in $LITTLE $BIG; do
+    setv $c/reflex/rate_limit_us $RATE
+    setv $c/reflex/iowait_boost_enable $IOWAIT
+    setv $c/schedutil/up_rate_limit_us 0
+    setv $c/schedutil/down_rate_limit_us 20000
+  done
+  setv /dev/cpuset/top-app/uclamp.min $UMIN
+  setv /dev/cpuset/top-app/uclamp.latency_sensitive 1
+  setv /dev/cpuset/background/uclamp.max $BGMAX
+  setv /dev/cpuset/system-background/uclamp.max $BGMAX
+  setv /dev/stune/top-app/schedtune.boost $STUNE
+  setv /dev/stune/top-app/schedtune.prefer_idle 1
+  setv /dev/stune/background/schedtune.boost 0
+}
+
 watcher(){
   GOV=$(pick_gov)
+  REM=0
   while true; do
     T=$(getv /sys/class/thermal/thermal_zone0/temp)
     [ -z "$T" ] && T=0
@@ -96,9 +127,10 @@ watcher(){
         SWAP=60; BOOST=0
         ;;
       performance)
-        BIG_MIN=1996800; BIG_MAX=2803200
-        LIT_MIN=1420800; LIT_MAX=1766400
-        GPU_MIN=520000000; GPU_MAX=670000000
+        # rata di step terdekat 2,60 GHz, nggak ada transisi
+        BIG_MIN=1766400; BIG_MAX=2553600
+        LIT_MIN=1113600; LIT_MAX=1766400
+        GPU_MIN=430000000; GPU_MAX=596000000
         CPU_GOV=$GOV; GPU_GOV=msm-adreno-tz
         SWAP=30; BOOST=1
         ;;
@@ -114,15 +146,15 @@ watcher(){
         ;;
     esac
 
-    if [ "$BT" -ge 495 ]; then
+    # rem darurat sekali saja, lepas kalau sudah adem ke 47,5C
+    if [ "$BT" -ge 485 ]; then
+      REM=1
+    elif [ "$BT" -lt 475 ]; then
+      REM=0
+    fi
+    if [ "$REM" -eq 1 ]; then
       [ "$BIG_MAX" -gt 2323200 ] && BIG_MAX=2323200
-      [ "$GPU_MAX" -gt 430000000 ] && GPU_MAX=430000000
-    elif [ "$BT" -ge 485 ]; then
-      [ "$BIG_MAX" -gt 2553600 ] && BIG_MAX=2553600
-      [ "$GPU_MAX" -gt 596000000 ] && GPU_MAX=596000000
-    elif [ "$BT" -ge 480 ]; then
-      [ "$BIG_MAX" -gt 2649600 ] && BIG_MAX=2649600
-      [ "$GPU_MAX" -gt 670000000 ] && GPU_MAX=670000000
+      [ "$GPU_MAX" -gt 520000000 ] && GPU_MAX=520000000
     fi
     [ "$BIG_MIN" -gt "$BIG_MAX" ] && BIG_MIN=$BIG_MAX
     [ "$GPU_MIN" -gt "$GPU_MAX" ] && GPU_MIN=$GPU_MAX
@@ -138,7 +170,7 @@ watcher(){
     [ "$(getv /proc/sys/vm/swappiness)" != "$SWAP" ] && setv /proc/sys/vm/swappiness $SWAP
     [ "$(getv /proc/sys/kernel/sched_boost)" != "$BOOST" ] && setv /proc/sys/kernel/sched_boost $BOOST
 
-    echo "$(date +%H:%M:%S) $STATE T=$T gov=$(getv $BIG/scaling_governor) cpu=$(getv $BIG/scaling_cur_freq) min=$(getv $BIG/scaling_min_freq) max=$(getv $BIG/scaling_max_freq) gpu=$(getv $GPU/gpuclk) gpugov=$(getv $GDEV/governor) bt=$BT" >> "$LOG"
+    echo "$(date +%H:%M:%S) $STATE T=$T gov=$(getv $BIG/scaling_governor) cpu=$(getv $BIG/scaling_cur_freq) min=$(getv $BIG/scaling_min_freq) max=$(getv $BIG/scaling_max_freq) gpu=$(getv $GPU/gpuclk) gpugov=$(getv $GDEV/governor) bt=$BT rem=$REM" >> "$LOG"
     sleep 3
   done
 }
@@ -169,6 +201,7 @@ case "$1" in
     setv $LITTLE/scaling_governor $GOV
     setv $GDEV/governor msm-adreno-tz
     set_freq 825600 1996800 576000 1420800 257000000 430000000
+    tune balance
     setv /proc/sys/vm/swappiness 60
     setv /proc/sys/vm/vfs_cache_pressure 100
     setv /proc/sys/kernel/sched_boost 0
@@ -187,7 +220,8 @@ case "$1" in
     setv $BIG/scaling_governor $GOV
     setv $LITTLE/scaling_governor $GOV
     setv $GDEV/governor msm-adreno-tz
-    set_freq 1996800 2803200 1420800 1766400 520000000 670000000
+    set_freq 1766400 2553600 1113600 1766400 430000000 596000000
+    tune performance
     setv /proc/sys/vm/swappiness 30
     setv /proc/sys/vm/vfs_cache_pressure 75
     setv /proc/sys/kernel/sched_boost 1
@@ -209,6 +243,7 @@ case "$1" in
     setv $LITTLE/scaling_governor performance
     setv $GDEV/governor performance
     set_freq 2803200 2803200 1766400 1766400 710000000 710000000
+    tune gaming
     setv /proc/sys/vm/swappiness 10
     setv /proc/sys/vm/vfs_cache_pressure 50
     setv /proc/sys/kernel/sched_boost 1
