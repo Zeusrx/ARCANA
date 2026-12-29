@@ -178,8 +178,8 @@ button:active,.card:active,.tgl:active,.addCard:active,.appItem:active,#side div
 var SCRIPT="";
 var modes=["balance","performance","gaming"];
 var modeSubs=["COOL AND EFFICIENT","FAST AND STABLE","MAX PERFORMANCE"];
-var govHarusnya={balance:["reflex","walt","schedutil","powersave","conservative"],performance:["reflex","walt","schedutil","performance"],gaming:["performance"]};
-var maxHarusnya={balance:1996800,performance:2803200,gaming:2803200};
+var govHarusnya={balance:["reflex","walt","schedutil","powersave","conservative"],performance:["reflex","walt","schedutil","performance"],gaming:["reflex","walt","schedutil","performance"]};
+var maxRange={balance:[0,1996800],performance:[1766400,2553600],gaming:[2400000,2476800]};
 var idx=2;
 try{
   var modeSimpanan=parseInt(localStorage.getItem("arcana_mode")||"2");
@@ -254,15 +254,18 @@ function tampilMode(){
   el("modeName").textContent=modes[idx].toUpperCase();
   el("modeSub").textContent=modeSubs[idx];
 }
+function modeAktif(){
+  var m=modes[idx];
+  if(govHarusnya[m].indexOf(govNow)<0)return false;
+  return maxNow>=maxRange[m][0]&&maxNow<=maxRange[m][1];
+}
 function updateStatus(){
   var m=modes[idx];
   var s=el("status");
   if(govNow==="-"){s.textContent="● NGECEK MODE...";s.className="";return;}
-  var govCocok=govHarusnya[m].indexOf(govNow)>-1;
-  var maxCocok=maxNow>0&&maxNow<=maxHarusnya[m];
-  var cocok=govCocok&&maxCocok;
+  var cocok=modeAktif();
   s.className=cocok?"ok":"bad";
-  s.textContent="● "+m.toUpperCase()+(cocok?" AKTIF":" BELUM NERAP");
+  s.textContent="● "+m.toUpperCase()+(cocok?" AKTIF":" BELUM AKTIF");
 }
 tampilMode();
 ["bg.jpg","bg.png","background.jpg","background.png","bg.webp"].forEach(function(f){
@@ -663,12 +666,10 @@ document.addEventListener("click",function(e){
 },true);
 </script>
 <script>
-/* ring FPS ngisi, penuh di 90 */
 setInterval(function(){
   var f=parseInt(document.getElementById("fpsNum").textContent)||0;
   document.getElementById("fpsRing").style.setProperty("--p",Math.min(100,f/90*100));
 },300);
-/* nama IGFIT jadi PUBG MOBILE */
 function benerinNama(){
   document.querySelectorAll(".card").forEach(function(c){
     c.childNodes.forEach(function(n){
