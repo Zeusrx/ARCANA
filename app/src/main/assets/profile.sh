@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # ============================================
-# ARCANA v3 - OTAK
+# ARCANA v6 - OTAK PINTAR
 # pakai: profile.sh balance|performance|gaming|status
 # ============================================
 
@@ -9,6 +9,7 @@ LOG=$DIR/arcana.log
 PIDF=$DIR/.watcher.pid
 STATEF=$DIR/state.txt
 LIMITF=$DIR/limit.txt
+AGGROF=$DIR/agresivitas.txt
 
 LITTLE=/sys/devices/system/cpu/cpu0/cpufreq
 BIG=/sys/devices/system/cpu/cpu4/cpufreq
@@ -76,49 +77,105 @@ set_freq(){
 tune(){
   case "$1" in
     balance)     RATE=2000; IOWAIT=0; UMIN=50;  BGMAX=0  ;;
-    performance) RATE=500;  IOWAIT=1; UMIN=90;  BGMAX=50 ;;
-    gaming)      RATE=500;  IOWAIT=1; UMIN=100; BGMAX=30 ;;
+    performance) RATE=0;    IOWAIT=1; UMIN=100; BGMAX=10 ;;
+    gaming)      RATE=0;    IOWAIT=1; UMIN=100; BGMAX=10 ;;
   esac
   for c in $LITTLE $BIG; do
     setv $c/reflex/rate_limit_us $RATE
     setv $c/reflex/iowait_boost_enable $IOWAIT
     setv $c/schedutil/up_rate_limit_us 0
-    setv $c/schedutil/down_rate_limit_us 20000
+    setv $c/schedutil/down_rate_limit_us 50000
   done
   setv /dev/cpuset/top-app/uclamp.min $UMIN
+  setv /dev/cpuset/top-app/uclamp.max 100
   setv /dev/cpuset/top-app/uclamp.latency_sensitive 1
+  setv /dev/cpuset/foreground/uclamp.min $UMIN
   setv /dev/cpuset/background/uclamp.max $BGMAX
   setv /dev/cpuset/system-background/uclamp.max $BGMAX
 }
 
-# ===== OTAK ARCANA =====
+maksimal(){
+  setv $GPU/force_clk_on 1
+  setv $GPU/force_bus_on 1
+  setv $GPU/force_rail_on 1
+  setv $GPU/throttling 0
+  setv $GPU/idle_timer 100000
+  setv $GPU/max_gpuclk 710000000
+  setv /proc/sys/vm/swappiness 10
+  setv /proc/sys/vm/page-cluster 0
+  setv /proc/sys/vm/vfs_cache_pressure 50
+  setv /proc/sys/vm/dirty_ratio 30
+  setv /proc/sys/vm/dirty_background_ratio 10
+  setv /proc/sys/vm/min_free_kbytes 65536
+  setv /proc/sys/vm/compaction_proactiveness 0
+  setv /proc/sys/kernel/sched_boost 1
+  setv /proc/sys/kernel/sched_bore 1
+  setv /proc/sys/kernel/sched_latency_ns 6000000
+  setv /proc/sys/kernel/sched_min_granularity_ns 750000
+  setv /proc/sys/kernel/sched_wakeup_granularity_ns 1000000
+  setv /proc/sys/kernel/sched_migration_cost_ns 5000000
+  for q in /sys/block/*/queue; do
+    setv $q/read_ahead_kb 2048
+    setv $q/nr_requests 256
+    setv $q/iostats 0
+  done
+  (fstrim -v /data >> "$LOG" 2>&1) &
+}
+
+# ===== OTAK PINTAR =====
 BIG_STEPS="1766400 1881600 1996800 2092800 2208000 2323200 2400000 2476800 2553600 2649600 2726400 2803200"
 GPU_STEPS="257000000 342000000 430000000 520000000 596000000 670000000 710000000"
 ambil_step(){ echo $1 | cut -d' ' -f$2; }
 
 watcher(){
   GOV=$(pick_gov)
-  IDX=6
-  TURUN=0
-  CPU_LALU=""; IDLE_LALU=""
-  LOAD=0; GBUSY=0
+  IDX=8; EMA=0; BUTUH_LALU=0; TAHAN_TURUN=0
+  CPU_LALU=""; IDLE_LALU=""; BT_LALU=0; LAJU=0
+  LOAD=0; GBUSY=0; PUTARAN=0; GAME=0; APP=""
   while true; do
+    PUTARAN=$((PUTARAN+1))
     BT=$(getv $BAT/temp); [ -z "$BT" ] && BT=0
+    BATT=$(getv $BAT/capacity); [ -z "$BATT" ] && BATT=100
     STATE=$(getv "$STATEF")
-    LIMIT=$(getv "$LIMITF"); [ -z "$LIMIT" ] && LIMIT=490
+    LIMIT=$(getv "$LIMITF" | tr -dc '0-9'); [ -z "$LIMIT" ] && LIMIT=490
+    AGGRO=$(getv "$AGGROF")
+
+    # Kenalin aplikasi depan tiap 2 detik, jangan tiap putaran, berat
+    if [ $((PUTARAN % 8)) -eq 0 ]; then
+      APP=$(dumpsys window windows 2>/dev/null | grep -m1 'mCurrentFocus' | sed 's/.*u0 //;s#/.*##')
+      case "$APP" in
+        com.tencent.ig|com.pubg*|com.mobile.legends|com.dts.freefire*|com.miHoYo*|com.HoYoverse*|com.activision*|com.roblox*|com.proximabeta*|com.kurogame*|com.netease*)
+          GAME=1 ;;
+        *) GAME=0 ;;
+      esac
+    fi
+
+    # Laju suhu per 2 detik, buat nebak nabrak pagar apa enggak
+    if [ $((PUTARAN % 8)) -eq 0 ]; then
+      [ "$BT_LALU" -gt 0 ] && LAJU=$((BT-BT_LALU))
+      BT_LALU=$BT
+    fi
 
     case "$STATE" in
       balance)
         BIG_MIN=825600;  BIG_MAX=1996800
         LIT_MIN=576000;  LIT_MAX=1420800
         GPU_MIN=257000000; GPU_MAX=430000000
-        CPU_GOV=$GOV; GPU_GOV=msm-adreno-tz
-        SWAP=60; BOOST=0
+        CPU_GOV=$GOV; GPU_GOV=msm-adreno-tz; SWAP=60; BOOST=0
         ;;
       performance)
-        set -- $(grep '^cpu ' /proc/stat)
-        TOTAL=$(( $2+$3+$4+$5+$6+$7+$8 )); IDLE=$5
-        if [ -n "$CPU_LALU" ]; then
+        case "$AGGRO" in
+          santai) LANTAI=5; TAHAN=8;  BIG_MIN=1766400; GPU_MIN=430000000 ;;
+          galak)  LANTAI=9; TAHAN=40; BIG_MIN=2208000; GPU_MIN=596000000 ;;
+          *)      LANTAI=7; TAHAN=20; BIG_MIN=1996800; GPU_MIN=520000000 ;;
+        esac
+        [ "$GAME" -eq 1 ] && [ "$LANTAI" -lt 9 ] && LANTAI=9
+        [ "$GAME" -eq 1 ] && BIG_MIN=2208000
+        [ "$GAME" -eq 1 ] && GPU_MIN=596000000
+
+        set -- $(awk '/^cpu[4-7] /{t+=$2+$3+$4+$5+$6+$7+$8; i+=$5} END{print t, i}' /proc/stat)
+        TOTAL=$1; IDLE=$2
+        if [ -n "$CPU_LALU" ] && [ -n "$TOTAL" ]; then
           DT=$((TOTAL-CPU_LALU)); DI=$((IDLE-IDLE_LALU))
           [ $DT -gt 0 ] && LOAD=$(( (DT-DI)*100/DT )) || LOAD=0
         else LOAD=50; fi
@@ -128,35 +185,69 @@ watcher(){
         [ -z "$GBUSY" ] && GBUSY=0
         BUTUH=$LOAD; [ "$GBUSY" -gt "$BUTUH" ] && BUTUH=$GBUSY
 
-        if   [ "$BUTUH" -ge 75 ] && [ $IDX -lt 12 ]; then IDX=$((IDX+2)); TURUN=0
-        elif [ "$BUTUH" -ge 55 ] && [ $IDX -lt 12 ]; then IDX=$((IDX+1)); TURUN=0
-        elif [ "$BUTUH" -le 35 ] && [ $IDX -gt 1 ]; then
-          TURUN=$((TURUN+1))
-          [ $TURUN -ge 2 ] && { IDX=$((IDX-1)); TURUN=0; }
-        else TURUN=0; fi
-        [ $IDX -gt 12 ] && IDX=12
+        # EMA buat tren, lonjakan buat refleks
+        EMA=$(( (EMA*3 + BUTUH) / 4 ))
+        LONJAK=$((BUTUH-BUTUH_LALU))
+        BUTUH_LALU=$BUTUH
 
-        if [ "$BT" -ge $LIMIT ] && [ $IDX -gt 1 ]; then IDX=$((IDX-1)); fi
+        # Target tangga dari kebutuhan
+        if   [ "$EMA" -ge 70 ] || [ "$BUTUH" -ge 85 ]; then TARGET=12
+        elif [ "$EMA" -ge 55 ] || [ "$BUTUH" -ge 70 ]; then TARGET=11
+        elif [ "$EMA" -ge 45 ] || [ "$BUTUH" -ge 60 ]; then TARGET=10
+        elif [ "$EMA" -ge 35 ]; then TARGET=9
+        elif [ "$EMA" -ge 25 ]; then TARGET=8
+        elif [ "$EMA" -ge 15 ]; then TARGET=7
+        else TARGET=$LANTAI; fi
+
+        # Lonjakan mendadak = geser kamera, langsung puncak
+        [ "$LONJAK" -ge 25 ] && TARGET=12
+        [ "$GAME" -eq 1 ] && [ "$BUTUH" -ge 50 ] && TARGET=12
+
+        # Nebak suhu: lagi meluncur ke pagar, rem duluan pelan-pelan
+        SISA=$((LIMIT-BT))
+        if [ "$BT" -ge "$LIMIT" ]; then
+          [ "$TARGET" -gt 8 ] && TARGET=8
+        elif [ "$SISA" -le 15 ] && [ "$LAJU" -ge 3 ]; then
+          [ "$TARGET" -gt 10 ] && TARGET=10
+        elif [ "$SISA" -le 30 ] && [ "$LAJU" -ge 5 ]; then
+          [ "$TARGET" -gt 11 ] && TARGET=11
+        fi
+
+        # Baterai sekarat ngerem, kecuali lagi game
+        if [ "$BATT" -le 20 ] && [ "$GAME" -eq 0 ]; then
+          [ "$TARGET" -gt 8 ] && TARGET=8
+        fi
+
+        [ "$TARGET" -lt "$LANTAI" ] && TARGET=$LANTAI
+
+        # Naik secepat kilat, turun ditahan
+        if [ "$TARGET" -gt "$IDX" ]; then
+          IDX=$TARGET; TAHAN_TURUN=0
+        elif [ "$TARGET" -lt "$IDX" ]; then
+          TAHAN_TURUN=$((TAHAN_TURUN+1))
+          if [ "$TAHAN_TURUN" -ge "$TAHAN" ]; then
+            IDX=$((IDX-1)); TAHAN_TURUN=0
+          fi
+        else
+          TAHAN_TURUN=0
+        fi
 
         GIDX=$(( (IDX+1)/2 )); [ $GIDX -gt 7 ] && GIDX=7; [ $GIDX -lt 1 ] && GIDX=1
-        BIG_MIN=1766400; BIG_MAX=$(ambil_step "$BIG_STEPS" $IDX)
+        BIG_MAX=$(ambil_step "$BIG_STEPS" $IDX)
+        [ "$BIG_MIN" -gt "$BIG_MAX" ] && BIG_MIN=$BIG_MAX
         LIT_MIN=1113600; LIT_MAX=1766400
-        GPU_MIN=430000000; GPU_MAX=$(ambil_step "$GPU_STEPS" $GIDX)
-        CPU_GOV=$GOV; GPU_GOV=msm-adreno-tz
-        SWAP=30; BOOST=1
+        GPU_MAX=$(ambil_step "$GPU_STEPS" $GIDX)
+        [ "$GPU_MIN" -gt "$GPU_MAX" ] && GPU_MIN=$GPU_MAX
+        CPU_GOV=$GOV; GPU_GOV=performance; SWAP=10; BOOST=1
         ;;
       gaming)
         BIG_MIN=2803200; BIG_MAX=2803200
         LIT_MIN=1766400; LIT_MAX=1766400
         GPU_MIN=710000000; GPU_MAX=710000000
-        CPU_GOV=performance; GPU_GOV=performance
-        SWAP=10; BOOST=1
+        CPU_GOV=performance; GPU_GOV=performance; SWAP=10; BOOST=1
         ;;
       *) exit 0 ;;
     esac
-
-    [ "$BIG_MIN" -gt "$BIG_MAX" ] && BIG_MIN=$BIG_MAX
-    [ "$GPU_MIN" -gt "$GPU_MAX" ] && GPU_MIN=$GPU_MAX
 
     ASLI="$(getv $BIG/scaling_min_freq) $(getv $BIG/scaling_max_freq) $(getv $LITTLE/scaling_min_freq) $(getv $LITTLE/scaling_max_freq) $(getv $GDEV/min_freq) $(getv $GDEV/max_freq)"
     NOW="$BIG_MIN $BIG_MAX $LIT_MIN $LIT_MAX $GPU_MIN $GPU_MAX"
@@ -165,12 +256,13 @@ watcher(){
     [ "$(getv $BIG/scaling_governor)" != "$CPU_GOV" ] && setv $BIG/scaling_governor $CPU_GOV
     [ "$(getv $LITTLE/scaling_governor)" != "$CPU_GOV" ] && setv $LITTLE/scaling_governor $CPU_GOV
     [ "$(getv $GDEV/governor)" != "$GPU_GOV" ] && setv $GDEV/governor $GPU_GOV
-
     [ "$(getv /proc/sys/vm/swappiness)" != "$SWAP" ] && setv /proc/sys/vm/swappiness $SWAP
     [ "$(getv /proc/sys/kernel/sched_boost)" != "$BOOST" ] && setv /proc/sys/kernel/sched_boost $BOOST
 
-    echo "$(date +%H:%M:%S) $STATE bt=$BT load=$LOAD gbusy=$GBUSY idx=$IDX cpu=$(getv $BIG/scaling_cur_freq) max=$(getv $BIG/scaling_max_freq) gpu=$(getv $GPU/gpuclk)" >> "$LOG"
-    sleep 1
+    if [ $((PUTARAN % 4)) -eq 0 ]; then
+      echo "$(date +%H:%M:%S) $STATE bt=$BT laju=$LAJU load=$LOAD gbusy=$GBUSY ema=$EMA idx=$IDX game=$GAME app=$APP cpu=$(getv $BIG/scaling_cur_freq) max=$(getv $BIG/scaling_max_freq) gpu=$(getv $GPU/gpuclk)" >> "$LOG"
+    fi
+    sleep 0.25
   done
 }
 
@@ -183,7 +275,7 @@ start_watcher(){
 }
 
 common(){
-  setv /dev/cpuset/top-app/cpus 0-7
+  setv /dev/cpuset/top-app/cpus 4-7
   setv /dev/cpuset/foreground/cpus 0-7
   setv /dev/cpuset/background/cpus 0-3
   setv /dev/cpuset/system-background/cpus 0-3
@@ -192,10 +284,18 @@ common(){
 
 case "$1" in
   balance)
-    stop_watcher; GOV=$(pick_gov); common
+    stop_watcher; GOV=$(pick_gov)
+    setv /dev/cpuset/top-app/cpus 0-7
+    setv /dev/cpuset/foreground/cpus 0-7
+    setv /dev/cpuset/background/cpus 0-3
+    setv /dev/cpuset/system-background/cpus 0-3
     setv $BIG/scaling_governor $GOV
     setv $LITTLE/scaling_governor $GOV
     setv $GDEV/governor msm-adreno-tz
+    setv $GPU/force_clk_on 0
+    setv $GPU/force_bus_on 0
+    setv $GPU/force_rail_on 0
+    setv $GPU/throttling 1
     set_freq 825600 1996800 576000 1420800 257000000 430000000
     tune balance
     setv /proc/sys/vm/swappiness 60
@@ -204,26 +304,22 @@ case "$1" in
     start_watcher; detail balance
     ;;
   performance)
-    stop_watcher; GOV=$(pick_gov); common
+    stop_watcher; GOV=$(pick_gov); common; maksimal
     setv $BIG/scaling_governor $GOV
     setv $LITTLE/scaling_governor $GOV
-    setv $GDEV/governor msm-adreno-tz
-    set_freq 1766400 2400000 1113600 1766400 430000000 520000000
+    setv $GDEV/governor performance
+    set_freq 1996800 2803200 1113600 1766400 520000000 710000000
     tune performance
-    setv /proc/sys/vm/swappiness 30
-    setv /proc/sys/kernel/sched_boost 1
     echo "performance" > "$STATEF"
     start_watcher; detail performance
     ;;
   gaming)
-    stop_watcher; common
+    stop_watcher; common; maksimal
     setv $BIG/scaling_governor performance
     setv $LITTLE/scaling_governor performance
     setv $GDEV/governor performance
     set_freq 2803200 2803200 1766400 1766400 710000000 710000000
     tune gaming
-    setv /proc/sys/vm/swappiness 10
-    setv /proc/sys/kernel/sched_boost 1
     echo "gaming" > "$STATEF"
     start_watcher; detail gaming
     ;;
