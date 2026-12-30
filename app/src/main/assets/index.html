@@ -36,14 +36,15 @@ body:before{content:"";position:fixed;inset:0;background:linear-gradient(90deg,r
 #status.ok{color:#2dff6a;border-color:rgba(45,255,106,.55)}
 #status.bad{color:#ff4444;border-color:rgba(255,68,68,.55)}
 #log{font-size:11px;color:#ff9aa8;text-align:center;min-height:13px;line-height:13px;text-shadow:0 2px 8px #000;max-width:196px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.centerPanel{grid-column:2;grid-row:2;align-self:center;justify-self:center;width:min(430px,100%);max-height:100%;overflow:hidden;background:linear-gradient(165deg,rgba(20,20,22,.78),rgba(7,7,8,.72));backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.11);clip-path:polygon(0 0,calc(100% - 16px) 0,100% 16px,100% 100%,16px 100%,0 calc(100% - 16px));box-shadow:inset 0 1px 0 rgba(255,255,255,.14);padding:8px 18px;display:flex;flex-direction:column;gap:5px}
-.sec h4{font-size:8.5px;letter-spacing:2.5px;color:#ff7777;margin-bottom:3px;white-space:nowrap}
-.sec h4 b{color:#fff;float:right;font-size:10px;letter-spacing:1px}
+.centerPanel{grid-column:2;grid-row:2;align-self:center;justify-self:center;width:min(430px,100%);max-height:100%;overflow-y:auto;background:linear-gradient(165deg,rgba(20,20,22,.78),rgba(7,7,8,.72));backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.11);clip-path:polygon(0 0,calc(100% - 16px) 0,100% 16px,100% 100%,16px 100%,0 calc(100% - 16px));box-shadow:inset 0 1px 0 rgba(255,255,255,.14);padding:10px 18px;display:flex;flex-direction:column;gap:7px}
+.centerPanel::-webkit-scrollbar{display:none}
+.sec h4{font-size:9px;letter-spacing:2.5px;color:#ff7777;margin-bottom:4px;white-space:nowrap}
+.sec h4 b{color:#fff;float:right;font-size:11px;letter-spacing:1px}
 .seg{display:flex;gap:5px}
-.seg button{flex:1;min-width:0;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:#bbb;font-size:10.5px;font-weight:800;letter-spacing:.5px;padding:4px 2px;clip-path:polygon(7px 0,100% 0,calc(100% - 7px) 100%,0 100%);white-space:nowrap;overflow:hidden}
+.seg button{flex:1;min-width:0;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:#bbb;font-size:11px;font-weight:800;letter-spacing:.5px;padding:6px 2px;clip-path:polygon(7px 0,100% 0,calc(100% - 7px) 100%,0 100%);white-space:nowrap;overflow:hidden}
 .seg button.on{background:linear-gradient(100deg,#9c0000,#f01616);color:#fff;border-color:#ff1a1a;box-shadow:0 0 12px rgba(255,26,26,.45)}
-.sec input[type=range]{width:100%;accent-color:#ff1a1a;height:13px;margin-top:2px}
-.kern{display:grid;grid-template-columns:1fr 1fr;gap:1px 14px;font-size:9.5px;color:#bbb;letter-spacing:.5px}
+.sec input[type=range]{width:100%;accent-color:#ff1a1a;height:16px;margin-top:3px}
+.kern{display:grid;grid-template-columns:1fr 1fr;gap:2px 14px;font-size:10px;color:#bbb;letter-spacing:.5px}
 .kern span{display:flex;justify-content:space-between;white-space:nowrap;border-bottom:1px solid rgba(255,255,255,.06);padding:1px 0}
 .kern b{color:#2dff6a;font-weight:800}
 .kern .no{color:#ff4444}
@@ -435,13 +436,11 @@ exec("ls /data/data/com.zeusrx.arcana/files/profile.sh 2>/dev/null | head -1; np
   SCRIPT=lines[0].trim();
   if(lines[1])el("threadVal").textContent=lines[1].trim();
   exec("pm list packages",function(pkgs){
-    if(!pkgs||pkgs.indexOf("package:")<0){log("Scan game gagal, kartu tetep ditampilin");return;}
     var sebelum=games.length;
-    var hasil=games.filter(function(g){return pkgs.indexOf("package:"+g.pkg)>-1;});
-    if(hasil.length)games=hasil;
+    games=games.filter(function(g){return pkgs.indexOf("package:"+g.pkg)>-1;});
     if(gidx>=games.length)gidx=0;
     renderGames();
-    if(hasil.length)simpanGames();
+    simpanGames();
     if(games.length<sebelum)log("Kartu mati dibuang, sisa "+games.length+" game");
     else log(games.length?("Ketemu "+games.length+" game, geser buat milih"):"Gak ada game, tap + ADD GAME");
   });
