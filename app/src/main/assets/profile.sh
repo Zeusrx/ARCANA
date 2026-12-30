@@ -1,622 +1,376 @@
-
 #!/system/bin/sh
-# ==========================================================
-# ARCANA v7.3 - ADAPTIVE ENGINE
-# Device reference : POCO F1 / beryllium
-# Kernel           : Auto detect
-# ROM              : MIUI / AOSP / Custom ROM
-# Root             : Existing APK root execution
-#
-# Commands:
-# balance | performance | gaming | status | stop
-#
-# CPU/GPU caps are adaptive.
-# Native thermal protection is never disabled.
-# ==========================================================
+# ============================================
+# ARCANA v7.3 - Poco F1 (beryllium)
+# basis v7.2 full, bukan generik
+# Performance: naik step pelan, target 48-49C
+# Gaming: dikunci tetap buat main lama
+#   big 1.76-2.40 GHz, GPU max 596
+#   nggak naik-turun step, nggak jatuh di late game
+# v7.3: + stop (balikin default), diagnostic
+# pakai: profile.sh balance|performance|gaming|status|stop|diagnostic
+# ============================================
 
-DIR="/sdcard/Arcana"
-LOG="$DIR/arcana.log"
-PIDF="$DIR/.watcher.pid"
-STATEF="$DIR/state.txt"
+DIR=/sdcard/Arcana
+LOG=$DIR/arcana.log
+PIDF=$DIR/.watcher.pid
+STATEF=$DIR/state.txt
 
-BAT="/sys/class/power_supply/battery"
-CPU="/sys/devices/system/cpu"
-
-INTERVAL=9
+LITTLE=/sys/devices/system/cpu/cpu0/cpufreq
+BIG=/sys/devices/system/cpu/cpu4/cpufreq
+GPU=/sys/class/kgsl/kgsl-3d0
+GDEV=$GPU/devfreq
+BAT=/sys/class/power_supply/battery
 
 mkdir -p "$DIR"
 
-# ----------------------------------------------------------
-# BASIC FUNCTIONS
-# ----------------------------------------------------------
+setv(){ [ -e "$1" ] && echo "$2" > "$1" 2>/dev/null; }
+getv(){ cat "$1" 2>/dev/null; }
 
-getv() {
-    [ -r "$1" ] && cat "$1" 2>/dev/null
+pick_gov(){
+  AVAIL=$(getv $BIG/scaling_available_governors)
+  case " $AVAIL " in
+    *" reflex "*)    echo reflex ;;
+    *" walt "*)      echo walt ;;
+    *" schedutil "*) echo schedutil ;;
+    *)               echo performance ;;
+  esac
 }
 
-setv() {
-    [ -e "$1" ] || return 1
-    [ -w "$1" ] || return 1
-    printf '%s\n' "$2" > "$1" 2>/dev/null
+detail(){
+  echo "CPU big: $(getv $BIG/scaling_min_freq) - $(getv $BIG/scaling_max_freq)"
+  echo "CPU little: $(getv $LITTLE/scaling_min_freq) - $(getv $LITTLE/scaling_max_freq)"
+  echo "Governor: $(getv $BIG/scaling_governor)"
+  echo "GPU: $(getv $GDEV/min_freq) - $(getv $GDEV/max_freq) ($(getv $GDEV/governor))"
+  echo "top-app cpus: $(getv /dev/cpuset/top-app/cpus)"
+  echo "uclamp.min top: $(getv /dev/cpuset/top-app/uclamp.min)"
+  echo "Mode $(echo $1 | tr a-z A-Z) aktif"
 }
 
-is_number() {
-    case "$1" in
-        ''|*[!0-9]*) return 1 ;;
-        *) return 0 ;;
+stop_watcher(){
+  [ -f "$PIDF" ] && kill -9 $(cat "$PIDF") 2>/dev/null
+  rm -f "$PIDF"
+  for p in $(pgrep -f "sh .*/profile.sh" 2>/dev/null); do
+    [ "$p" != "$$" ] && [ "$p" != "$PPID" ] && kill -9 $p 2>/dev/null
+  done
+  for p in $(ps -A 2>/dev/null | grep profile.sh | grep -v grep | awk '{print $2}'); do
+    [ "$p" != "$$" ] && [ "$p" != "$PPID" ] && kill -9 $p 2>/dev/null
+  done
+}
+
+buka_kunci(){
+  chmod 644 $BIG/scaling_min_freq $BIG/scaling_max_freq \
+            $LITTLE/scaling_min_freq $LITTLE/scaling_max_freq \
+            $GDEV/min_freq $GDEV/max_freq 2>/dev/null
+}
+
+kunci(){
+  chmod 444 $BIG/scaling_min_freq $BIG/scaling_max_freq \
+            $LITTLE/scaling_min_freq $LITTLE/scaling_max_freq \
+            $GDEV/min_freq $GDEV/max_freq 2>/dev/null
+}
+
+set_freq(){
+  buka_kunci
+  setv $BIG/scaling_min_freq 825600
+  setv $LITTLE/scaling_min_freq 576000
+  setv $GDEV/min_freq 257000000
+  setv $BIG/scaling_max_freq $2
+  setv $LITTLE/scaling_max_freq $4
+  setv $GDEV/max_freq $6
+  setv $BIG/scaling_min_freq $1
+  setv $LITTLE/scaling_min_freq $3
+  setv $GDEV/min_freq $5
+  kunci
+}
+
+tune(){
+  case "$1" in
+    balance)
+      RATE=2000; IOWAIT=0; UMIN=50;  BGMAX=100
+      CPUBW=8132;  LLCC=2597; MINCPU=762;  ADRENO=1
+      GPUBW=0;     MEMLAT=762;  BUSON=0
+      ;;
+    performance)
+      RATE=2000; IOWAIT=1; UMIN=90;  BGMAX=50
+      CPUBW=9155;  LLCC=3879; MINCPU=2597; ADRENO=2
+      GPUBW=2597;  MEMLAT=2597; BUSON=1
+      ;;
+    gaming)
+      RATE=1000; IOWAIT=1; UMIN=100; BGMAX=30
+      CPUBW=12298; LLCC=4943; MINCPU=3879; ADRENO=3
+      GPUBW=3879;  MEMLAT=3879; BUSON=1
+      ;;
+  esac
+  for c in $LITTLE $BIG; do
+    setv $c/reflex/rate_limit_us $RATE
+    setv $c/reflex/iowait_boost_enable $IOWAIT
+    setv $c/schedutil/up_rate_limit_us 1000
+    setv $c/schedutil/down_rate_limit_us 20000
+  done
+  setv /dev/cpuset/top-app/uclamp.min $UMIN
+  setv /dev/cpuset/top-app/uclamp.latency_sensitive 1
+  setv /dev/cpuset/background/uclamp.max $BGMAX
+  setv /dev/cpuset/system-background/uclamp.max $BGMAX
+  setv /sys/class/devfreq/soc:qcom,cpubw/min_freq $CPUBW
+  setv /sys/class/devfreq/soc:qcom,llccbw/min_freq $LLCC
+  setv /sys/class/devfreq/soc:qcom,mincpubw/min_freq $MINCPU
+  setv /sys/class/devfreq/soc:qcom,gpubw/min_freq $GPUBW
+  setv /sys/class/devfreq/soc:qcom,memlat-cpu0/min_freq $MEMLAT
+  setv /sys/class/devfreq/soc:qcom,memlat-cpu4/min_freq $MEMLAT
+  setv $GPU/force_bus_on $BUSON
+  setv $GDEV/adrenoboost $ADRENO
+}
+
+bersihin(){
+  am kill-all 2>/dev/null
+  for p in com.miui.gallery com.miui.weather2 \
+           com.xiaomi.mi_connect_service \
+           com.miui.cloudservice com.miui.cloudbackup \
+           com.miui.miservice com.xiaomi.mipicks \
+           com.miui.player com.miui.videoplayer \
+           com.miui.notes com.miui.calculator \
+           com.android.chrome com.mi.globalbrowser; do
+    am kill $p 2>/dev/null
+  done
+  setv /proc/sys/vm/compact_memory 1
+}
+
+BIG_STEPS="1766400 1996800 2169600 2246400 2323200 2400000 2476800 2553600 2649600 2803200"
+GPU_STEPS="257000000 345000000 430000000 520000000 596000000 670000000 710000000"
+
+step_ke(){
+  i=0
+  for s in $1; do
+    [ "$i" -eq "$2" ] && { echo "$s"; return; }
+    i=$((i + 1))
+  done
+}
+
+watcher(){
+  GOV=$(pick_gov)
+  BIDX=1
+  GIDX=2
+  HITUNG=0
+  BT_LALU=0
+  while true; do
+    T=$(getv /sys/class/thermal/thermal_zone0/temp)
+    [ -z "$T" ] && T=0
+    [ "$T" -gt 1000 ] && T=$((T/1000))
+    BT=$(getv $BAT/temp)
+    [ -z "$BT" ] && BT=0
+    STATE=$(getv "$STATEF")
+
+    case "$STATE" in
+      balance)
+        BIG_MIN=825600;  BIG_MAX=1996800
+        LIT_MIN=576000;  LIT_MAX=1420800
+        GPU_MIN=257000000; GPU_MAX=430000000
+        CPU_GOV=$GOV; GPU_GOV=msm-adreno-tz
+        SWAP=60; BOOST=0
+        ;;
+      performance)
+        if   [ "$BT" -lt 430 ]; then BTGT=7; GTGT=5; UMIN=100
+        elif [ "$BT" -lt 450 ]; then BTGT=6; GTGT=4; UMIN=90
+        elif [ "$BT" -lt 480 ]; then BTGT=6; GTGT=3; UMIN=90
+        elif [ "$BT" -lt 490 ]; then BTGT=5; GTGT=3; UMIN=85
+        elif [ "$BT" -lt 495 ]; then BTGT=4; GTGT=2; UMIN=80
+        else BTGT=2; GTGT=0; UMIN=80
+        fi
+        if [ "$BT_LALU" -gt 0 ] && [ $((BT - BT_LALU)) -ge 2 ] && [ "$BTGT" -gt 0 ]; then
+          BTGT=$((BTGT - 1))
+        fi
+        if   [ "$T" -ge 85 ]; then BTGT=2; GTGT=0
+        elif [ "$T" -ge 80 ] && [ "$BTGT" -gt 0 ]; then BTGT=$((BTGT - 1))
+        fi
+        if [ "$(getv $BAT/status)" = "Charging" ] && [ "$BTGT" -gt 0 ]; then
+          BTGT=$((BTGT - 1))
+        fi
+
+        HITUNG=$((HITUNG + 1))
+        if [ "$BIDX" -lt "$BTGT" ] && [ $((HITUNG % 3)) -eq 0 ]; then
+          BIDX=$((BIDX + 1))
+        elif [ "$BIDX" -gt "$BTGT" ]; then
+          if [ "$BT" -ge 495 ] || [ $((HITUNG % 5)) -eq 0 ]; then
+            BIDX=$((BIDX - 1))
+          fi
+        fi
+        if [ "$GIDX" -lt "$GTGT" ] && [ $((HITUNG % 3)) -eq 0 ]; then
+          GIDX=$((GIDX + 1))
+        elif [ "$GIDX" -gt "$GTGT" ]; then
+          if [ "$BT" -ge 495 ] || [ $((HITUNG % 10)) -eq 0 ]; then
+            GIDX=$((GIDX - 1))
+          fi
+        fi
+
+        BIG_MIN=1113600; BIG_MAX=$(step_ke "$BIG_STEPS" $BIDX)
+        LIT_MIN=825600;  LIT_MAX=1766400
+        GPU_MIN=257000000; GPU_MAX=$(step_ke "$GPU_STEPS" $GIDX)
+        CPU_GOV=$GOV; GPU_GOV=msm-adreno-tz
+        SWAP=5; BOOST=1
+        [ "$(getv /dev/cpuset/top-app/uclamp.min)" != "$UMIN.00" ] && \
+          setv /dev/cpuset/top-app/uclamp.min $UMIN
+        ;;
+      gaming)
+        BIG_MIN=1766400; BIG_MAX=2400000
+        LIT_MIN=825600;  LIT_MAX=1766400
+        GPU_MIN=257000000; GPU_MAX=596000000
+        CPU_GOV=$GOV; GPU_GOV=msm-adreno-tz
+        SWAP=5; BOOST=1
+        ;;
+      *)
+        exit 0
+        ;;
     esac
+    BT_LALU=$BT
+
+    [ "$BIG_MIN" -gt "$BIG_MAX" ] && BIG_MIN=$BIG_MAX
+    [ "$GPU_MIN" -gt "$GPU_MAX" ] && GPU_MIN=$GPU_MAX
+
+    ASLI="$(getv $BIG/scaling_min_freq) $(getv $BIG/scaling_max_freq) $(getv $LITTLE/scaling_min_freq) $(getv $LITTLE/scaling_max_freq) $(getv $GDEV/min_freq) $(getv $GDEV/max_freq)"
+    NOW="$BIG_MIN $BIG_MAX $LIT_MIN $LIT_MAX $GPU_MIN $GPU_MAX"
+    [ "$ASLI" != "$NOW" ] && set_freq $BIG_MIN $BIG_MAX $LIT_MIN $LIT_MAX $GPU_MIN $GPU_MAX
+
+    [ "$(getv $BIG/scaling_governor)" != "$CPU_GOV" ] && setv $BIG/scaling_governor $CPU_GOV
+    [ "$(getv $LITTLE/scaling_governor)" != "$CPU_GOV" ] && setv $LITTLE/scaling_governor $CPU_GOV
+    [ "$(getv $GDEV/governor)" != "$GPU_GOV" ] && setv $GDEV/governor $GPU_GOV
+
+    [ "$(getv /proc/sys/vm/swappiness)" != "$SWAP" ] && setv /proc/sys/vm/swappiness $SWAP
+    [ "$(getv /proc/sys/kernel/sched_boost)" != "$BOOST" ] && setv /proc/sys/kernel/sched_boost $BOOST
+
+    echo "$(date +%H:%M:%S) $STATE T=$T gov=$(getv $BIG/scaling_governor) cpu=$(getv $BIG/scaling_cur_freq) min=$(getv $BIG/scaling_min_freq) max=$(getv $BIG/scaling_max_freq) gpu=$(getv $GPU/gpuclk) gpugov=$(getv $GDEV/governor) bt=$BT bidx=$BIDX gidx=$GIDX" >> "$LOG"
+    sleep 3
+  done
 }
 
-log() {
-    echo "[$(date '+%H:%M:%S')] $*" >> "$LOG"
+start_watcher(){
+  if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 1048576 ]; then
+    tail -500 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
+  fi
+  watcher </dev/null >/dev/null 2>&1 &
+  echo $! > "$PIDF"
 }
 
-root_check() {
-    [ "$(id -u 2>/dev/null)" = "0" ]
+common(){
+  setv /dev/cpuset/top-app/cpus 0-7
+  setv /dev/cpuset/foreground/cpus 0-7
+  setv /dev/cpuset/background/cpus 0-3
+  setv /dev/cpuset/system-background/cpus 0-3
+  setv /proc/sys/kernel/sched_bore 1
 }
-
-# ----------------------------------------------------------
-# CPU DETECTION
-# ----------------------------------------------------------
-
-cpu_policies() {
-    for P in "$CPU"/cpufreq/policy*; do
-        [ -d "$P" ] && echo "$P"
-    done
-}
-
-cpu_hardware_max() {
-    V=$(getv "$1/cpuinfo_max_freq")
-    is_number "$V" || V=$(getv "$1/scaling_max_freq")
-    echo "$V"
-}
-
-cpu_hardware_min() {
-    V=$(getv "$1/cpuinfo_min_freq")
-    is_number "$V" || V=$(getv "$1/scaling_min_freq")
-    echo "$V"
-}
-
-# ----------------------------------------------------------
-# GPU DETECTION
-# ----------------------------------------------------------
-
-GPU_DEV=""
-GPU_MAX_NODE=""
-GPU_HW_MAX=""
-
-detect_gpu() {
-    GPU_DEV=""
-    GPU_MAX_NODE=""
-    GPU_HW_MAX=""
-
-    for P in \
-        /sys/class/kgsl/kgsl-3d0/devfreq \
-        /sys/class/devfreq/*kgsl* \
-        /sys/class/devfreq/*gpu*; do
-
-        [ -d "$P" ] || continue
-        [ -e "$P/max_freq" ] || continue
-
-        GPU_DEV="$P"
-        GPU_MAX_NODE="$P/max_freq"
-
-        break
-    done
-
-    [ -n "$GPU_DEV" ] || return 1
-
-    LIST=$(getv "$GPU_DEV/available_frequencies")
-
-    if [ -n "$LIST" ]; then
-        GPU_HW_MAX=$(echo "$LIST" | tr ' ' '\n' | sort -n | tail -n 1)
-    fi
-
-    if ! is_number "$GPU_HW_MAX"; then
-        GPU_HW_MAX=$(getv /sys/class/kgsl/kgsl-3d0/max_gpuclk)
-    fi
-
-    is_number "$GPU_HW_MAX"
-}
-
-gpu_available() {
-    [ -n "$GPU_DEV" ] || return
-    getv "$GPU_DEV/available_frequencies"
-}
-
-# ----------------------------------------------------------
-# FREQUENCY SELECTION
-# ----------------------------------------------------------
-
-frequency_at_percent() {
-    LIST="$1"
-    PERCENT="$2"
-
-    [ -n "$LIST" ] || return 1
-
-    SORTED=$(echo "$LIST" | tr ' ' '\n' | sort -n)
-
-    set -- $SORTED
-    COUNT=$#
-
-    [ "$COUNT" -gt 0 ] || return 1
-
-    INDEX=$(( (COUNT - 1) * PERCENT / 100 + 1 ))
-
-    N=1
-
-    for F in "$@"; do
-        if [ "$N" -eq "$INDEX" ]; then
-            echo "$F"
-            return
-        fi
-
-        N=$((N + 1))
-    done
-}
-
-# ----------------------------------------------------------
-# CPU CONTROLLER
-# ----------------------------------------------------------
-
-set_cpu_cap() {
-    PERCENT="$1"
-
-    for P in $(cpu_policies); do
-
-        HW_MAX=$(cpu_hardware_max "$P")
-        HW_MIN=$(cpu_hardware_min "$P")
-
-        is_number "$HW_MAX" || continue
-        is_number "$HW_MIN" || HW_MIN=0
-
-        CAP=$((HW_MAX * PERCENT / 100))
-
-        [ "$CAP" -lt "$HW_MIN" ] && CAP="$HW_MIN"
-        [ "$CAP" -gt "$HW_MAX" ] && CAP="$HW_MAX"
-
-        CURRENT=$(getv "$P/scaling_max_freq")
-
-        if [ "$CURRENT" != "$CAP" ]; then
-            setv "$P/scaling_max_freq" "$CAP"
-        fi
-    done
-}
-
-# ----------------------------------------------------------
-# GPU CONTROLLER
-# ----------------------------------------------------------
-
-set_gpu_cap() {
-    PERCENT="$1"
-
-    detect_gpu || return 0
-
-    LIST=$(gpu_available)
-
-    if [ -n "$LIST" ]; then
-        CAP=$(frequency_at_percent "$LIST" "$PERCENT")
-    else
-        is_number "$GPU_HW_MAX" || return 0
-        CAP=$((GPU_HW_MAX * PERCENT / 100))
-    fi
-
-    is_number "$CAP" || return 0
-
-    CURRENT_MIN=$(getv "$GPU_DEV/min_freq")
-
-    if is_number "$CURRENT_MIN" &&
-       [ "$CAP" -lt "$CURRENT_MIN" ]; then
-        CAP="$CURRENT_MIN"
-    fi
-
-    setv "$GPU_MAX_NODE" "$CAP"
-}
-
-# ----------------------------------------------------------
-# GOVERNOR DETECTION
-# Leave existing kernel governor unchanged.
-# ----------------------------------------------------------
-
-show_governors() {
-    for P in $(cpu_policies); do
-        echo "$(basename "$P"): $(getv "$P/scaling_governor")"
-    done
-}
-
-# ----------------------------------------------------------
-# BATTERY TEMPERATURE
-# ----------------------------------------------------------
-
-battery_temp() {
-    T=$(getv "$BAT/temp")
-
-    is_number "$T" || {
-        echo 0
-        return
-    }
-
-    if [ "$T" -gt 1000 ]; then
-        T=$((T / 100))
-    fi
-
-    echo "$T"
-}
-
-# ----------------------------------------------------------
-# THERMAL ZONE DETECTION
-# ----------------------------------------------------------
-
-thermal_max() {
-    MAX=0
-
-    for Z in /sys/class/thermal/thermal_zone*; do
-        [ -d "$Z" ] || continue
-
-        T=$(getv "$Z/temp")
-        is_number "$T" || continue
-
-        if [ "$T" -gt 10000 ]; then
-            T=$((T / 1000))
-        elif [ "$T" -gt 200 ]; then
-            T=$((T / 10))
-        fi
-
-        [ "$T" -gt "$MAX" ] && MAX="$T"
-    done
-
-    echo "$MAX"
-}
-
-# ----------------------------------------------------------
-# ADAPTIVE PROFILE CONFIGURATION
-# ----------------------------------------------------------
-
-base_profile() {
-    case "$1" in
-
-        balance)
-            CPU_CAP=80
-            GPU_CAP=75
-            ;;
-
-        performance)
-            CPU_CAP=95
-            GPU_CAP=90
-            ;;
-
-        gaming)
-            CPU_CAP=90
-            GPU_CAP=85
-            ;;
-
-        *)
-            CPU_CAP=0
-            GPU_CAP=0
-            return 1
-            ;;
-    esac
-
-    return 0
-}
-
-# ----------------------------------------------------------
-# THERMAL ADAPTATION
-# ----------------------------------------------------------
-
-thermal_adjust() {
-    BT="$1"
-    TT="$2"
-
-    # Battery temperature is expressed in 0.1 C.
-    # Progressively reduce frequency caps.
-
-    if [ "$BT" -ge 500 ]; then
-        CPU_CAP=45
-        GPU_CAP=40
-
-    elif [ "$BT" -ge 490 ]; then
-        CPU_CAP=55
-        GPU_CAP=50
-
-    elif [ "$BT" -ge 470 ]; then
-        [ "$CPU_CAP" -gt 65 ] && CPU_CAP=65
-        [ "$GPU_CAP" -gt 60 ] && GPU_CAP=60
-
-    elif [ "$BT" -ge 450 ]; then
-        [ "$CPU_CAP" -gt 75 ] && CPU_CAP=75
-        [ "$GPU_CAP" -gt 70 ] && GPU_CAP=70
-
-    elif [ "$BT" -ge 430 ]; then
-        [ "$CPU_CAP" -gt 85 ] && CPU_CAP=85
-        [ "$GPU_CAP" -gt 80 ] && GPU_CAP=80
-    fi
-
-    # Additional protection from reported thermal zones.
-
-    if [ "$TT" -ge 85 ]; then
-        [ "$CPU_CAP" -gt 50 ] && CPU_CAP=50
-        [ "$GPU_CAP" -gt 45 ] && GPU_CAP=45
-
-    elif [ "$TT" -ge 80 ]; then
-        [ "$CPU_CAP" -gt 65 ] && CPU_CAP=65
-        [ "$GPU_CAP" -gt 60 ] && GPU_CAP=60
-
-    elif [ "$TT" -ge 75 ]; then
-        [ "$CPU_CAP" -gt 80 ] && CPU_CAP=80
-        [ "$GPU_CAP" -gt 75 ] && GPU_CAP=75
-    fi
-}
-
-# ----------------------------------------------------------
-# APPLY PROFILE
-# ----------------------------------------------------------
-
-apply_profile() {
-    MODE=$(getv "$STATEF")
-
-    base_profile "$MODE" || return 1
-
-    BT=$(battery_temp)
-    TT=$(thermal_max)
-
-    thermal_adjust "$BT" "$TT"
-
-    set_cpu_cap "$CPU_CAP"
-    set_gpu_cap "$GPU_CAP"
-
-    log "$MODE CPU=${CPU_CAP}% GPU=${GPU_CAP}% BAT=${BT} TT=${TT}"
-}
-
-# ----------------------------------------------------------
-# WATCHER MANAGEMENT
-# ----------------------------------------------------------
-
-stop_watcher() {
-    if [ -f "$PIDF" ]; then
-        OLD_PID=$(getv "$PIDF")
-
-        if is_number "$OLD_PID"; then
-            kill "$OLD_PID" 2>/dev/null
-        fi
-
-        rm -f "$PIDF"
-    fi
-}
-
-watcher() {
-    log "Watcher started"
-
-    while [ -f "$PIDF" ]; do
-
-        MODE=$(getv "$STATEF")
-
-        case "$MODE" in
-            balance|performance|gaming)
-                apply_profile
-                ;;
-            *)
-                break
-                ;;
-        esac
-
-        sleep "$INTERVAL"
-    done
-
-    log "Watcher stopped"
-}
-
-start_watcher() {
-    if [ -f "$PIDF" ]; then
-        OLD_PID=$(getv "$PIDF")
-
-        if is_number "$OLD_PID" && kill -0 "$OLD_PID" 2>/dev/null; then
-            return
-        fi
-    fi
-
-    rm -f "$PIDF"
-
-    watcher </dev/null >/dev/null 2>&1 &
-
-    echo $! > "$PIDF"
-}
-
-# ----------------------------------------------------------
-# PROFILE ACTIVATION
-# ----------------------------------------------------------
-
-activate_profile() {
-    MODE="$1"
-
-    stop_watcher
-
-    echo "$MODE" > "$STATEF"
-
-    apply_profile
-
-    start_watcher
-
-    echo "================================"
-    echo " ARCANA v7.3"
-    echo "================================"
-    echo "Mode     : $MODE"
-    echo "CPU cap  : $CPU_CAP%"
-    echo "GPU cap  : $GPU_CAP%"
-    echo "Battery  : $(battery_temp) / 10 C"
-    echo "================================"
-
-    log "Profile activated: $MODE"
-}
-
-# ----------------------------------------------------------
-# RESTORE DEFAULT FREQUENCY LIMITS
-# ----------------------------------------------------------
-
-restore_defaults() {
-    for P in $(cpu_policies); do
-
-        HW_MAX=$(cpu_hardware_max "$P")
-
-        is_number "$HW_MAX" || continue
-
-        setv "$P/scaling_max_freq" "$HW_MAX"
-    done
-
-    if detect_gpu; then
-
-        if [ -n "$(gpu_available)" ]; then
-            setv "$GPU_MAX_NODE" "$GPU_HW_MAX"
-
-        elif is_number "$GPU_HW_MAX"; then
-            setv "$GPU_MAX_NODE" "$GPU_HW_MAX"
-        fi
-    fi
-}
-
-# ----------------------------------------------------------
-# STATUS
-# ----------------------------------------------------------
-
-show_status() {
-    echo "================================"
-    echo " ARCANA v7.3 STATUS"
-    echo "================================"
-
-    echo "Profile : $(getv "$STATEF")"
-    echo "Kernel  : $(uname -r)"
-    echo "Device  : $(getprop ro.product.device)"
-    echo "ROM     : $(getprop ro.build.display.id)"
-    echo "Battery : $(battery_temp) / 10 C"
-    echo "Thermal : $(thermal_max) C"
-
-    echo ""
-    echo "CPU POLICIES"
-
-    for P in $(cpu_policies); do
-        echo "-----------------------------"
-        echo "Policy : $(basename "$P")"
-        echo "Governor : $(getv "$P/scaling_governor")"
-        echo "Current : $(getv "$P/scaling_cur_freq")"
-        echo "Minimum : $(getv "$P/scaling_min_freq")"
-        echo "Maximum : $(getv "$P/scaling_max_freq")"
-        echo "Hardware max : $(cpu_hardware_max "$P")"
-    done
-
-    echo ""
-    echo "GPU"
-
-    if detect_gpu; then
-        echo "Path : $GPU_DEV"
-        echo "Current : $(getv "$GPU_DEV/cur_freq")"
-        echo "Maximum : $(getv "$GPU_MAX_NODE")"
-        echo "Hardware max : $GPU_HW_MAX"
-    else
-        echo "GPU devfreq node unavailable"
-    fi
-
-    echo ""
-    echo "Watcher :"
-
-    if [ -f "$PIDF" ]; then
-        echo "Active"
-    else
-        echo "Inactive"
-    fi
-
-    echo "================================"
-}
-
-# ----------------------------------------------------------
-# DIAGNOSTIC
-# ----------------------------------------------------------
-
-diagnostic() {
-    echo "================================"
-    echo " ARCANA v7.3 DIAGNOSTIC"
-    echo "================================"
-
-    echo "Device : $(getprop ro.product.device)"
-    echo "Kernel : $(uname -r)"
-    echo "ROM : $(getprop ro.build.display.id)"
-    echo "Root UID : $(id -u)"
-
-    echo ""
-    echo "CPU POLICIES"
-
-    for P in $(cpu_policies); do
-        echo "-----------------------------"
-        echo "$P"
-        echo "Available governors:"
-        echo "$(getv "$P/scaling_available_governors")"
-        echo "Available frequencies:"
-        echo "$(getv "$P/scaling_available_frequencies")"
-    done
-
-    echo ""
-    echo "GPU"
-
-    detect_gpu
-    echo "Path: $GPU_DEV"
-    echo "Available: $(gpu_available)"
-    echo "Hardware max: $GPU_HW_MAX"
-
-    echo ""
-    echo "BATTERY: $(battery_temp)"
-    echo "THERMAL: $(thermal_max)"
-
-    echo "================================"
-}
-
-# ----------------------------------------------------------
-# MAIN
-# ----------------------------------------------------------
-
-if ! root_check; then
-    echo "ARCANA: Root permission required"
-    exit 1
-fi
 
 case "$1" in
 
-    balance)
-        activate_profile balance
-        ;;
+  balance)
+    stop_watcher
+    GOV=$(pick_gov)
+    common
+    setv $BIG/scaling_governor $GOV
+    setv $LITTLE/scaling_governor $GOV
+    setv $GDEV/governor msm-adreno-tz
+    set_freq 825600 1996800 576000 1420800 257000000 430000000
+    tune balance
+    setv /proc/sys/vm/swappiness 60
+    setv /proc/sys/vm/vfs_cache_pressure 100
+    setv /proc/sys/vm/watermark_scale_factor 10
+    setv /proc/sys/vm/extra_free_kbytes 32768
+    setv /proc/sys/kernel/sched_boost 0
+    for q in /sys/block/*/queue/scheduler; do setv "$q" mq-deadline; done
+    echo "balance" > "$STATEF"
+    start_watcher
+    detail balance
+    ;;
 
-    performance)
-        activate_profile performance
-        ;;
+  performance)
+    stop_watcher
+    GOV=$(pick_gov)
+    common
+    setv $BIG/scaling_governor $GOV
+    setv $LITTLE/scaling_governor $GOV
+    setv $GDEV/governor msm-adreno-tz
+    set_freq 1113600 1996800 825600 1766400 257000000 430000000
+    tune performance
+    setv /proc/sys/vm/swappiness 5
+    setv /proc/sys/vm/vfs_cache_pressure 50
+    setv /proc/sys/vm/watermark_scale_factor 50
+    setv /proc/sys/vm/extra_free_kbytes 98304
+    setv /proc/sys/kernel/sched_boost 1
+    for q in /sys/block/*/queue/scheduler; do setv "$q" mq-deadline; done
+    for r in /sys/block/*/queue/read_ahead_kb; do setv "$r" 512; done
+    bersihin
+    echo "performance" > "$STATEF"
+    start_watcher
+    detail performance
+    ;;
 
-    gaming)
-        activate_profile gaming
-        ;;
+  gaming)
+    stop_watcher
+    GOV=$(pick_gov)
+    common
+    setv $BIG/scaling_governor $GOV
+    setv $LITTLE/scaling_governor $GOV
+    setv $GDEV/governor msm-adreno-tz
+    set_freq 1766400 2400000 825600 1766400 257000000 596000000
+    tune gaming
+    setv /proc/sys/vm/swappiness 5
+    setv /proc/sys/vm/vfs_cache_pressure 50
+    setv /proc/sys/vm/watermark_scale_factor 50
+    setv /proc/sys/vm/extra_free_kbytes 98304
+    setv /proc/sys/kernel/sched_boost 1
+    for q in /sys/block/*/queue/scheduler; do setv "$q" mq-deadline; done
+    for r in /sys/block/*/queue/read_ahead_kb; do setv "$r" 512; done
+    bersihin
+    echo "gaming" > "$STATEF"
+    start_watcher
+    detail gaming
+    ;;
 
-    status)
-        show_status
-        ;;
+  status)
+    echo "state      : $(getv $STATEF)"
+    detail $(getv "$STATEF")
+    echo "cpu big    : $(getv $BIG/scaling_cur_freq) / max $(getv $BIG/scaling_max_freq)"
+    echo "gpu        : $(getv $GPU/gpuclk) gov $(getv $GDEV/governor)"
+    BT=$(getv $BAT/temp); [ -z "$BT" ] && BT=0
+    echo "baterai    : $(getv $BAT/capacity)% suhu $(( BT / 10 ))C"
+    ;;
 
-    diagnostic)
-        diagnostic
-        ;;
+  stop)
+    stop_watcher
+    rm -f "$STATEF"
+    GOV=$(pick_gov)
+    setv $BIG/scaling_governor $GOV
+    setv $LITTLE/scaling_governor $GOV
+    setv $GDEV/governor msm-adreno-tz
+    BIG_HW=$(getv $BIG/cpuinfo_max_freq);    [ -z "$BIG_HW" ] && BIG_HW=2803200
+    LIT_HW=$(getv $LITTLE/cpuinfo_max_freq); [ -z "$LIT_HW" ] && LIT_HW=1766400
+    GPU_HW=$(getv $GPU/max_gpuclk);          [ -z "$GPU_HW" ] && GPU_HW=710000000
+    set_freq 825600 $BIG_HW 576000 $LIT_HW 257000000 $GPU_HW
+    buka_kunci
+    tune balance
+    setv /proc/sys/vm/swappiness 60
+    setv /proc/sys/vm/vfs_cache_pressure 100
+    setv /proc/sys/kernel/sched_boost 0
+    echo "ARCANA stopped, freq balik default"
+    detail stop
+    ;;
 
-    stop)
-        stop_watcher
-        rm -f "$STATEF"
-        restore_defaults
-        log "ARCANA stopped"
-        echo "ARCANA stopped"
-        ;;
+  diagnostic)
+    echo "device     : $(getprop ro.product.device)"
+    echo "kernel     : $(uname -r)"
+    echo "rom        : $(getprop ro.build.display.id)"
+    echo "root uid   : $(id -u)"
+    echo "state      : $(getv $STATEF)"
+    echo "gov big    : $(getv $BIG/scaling_governor)"
+    echo "gov avail  : $(getv $BIG/scaling_available_governors)"
+    echo "freq big   : $(getv $BIG/scaling_available_frequencies)"
+    echo "freq little: $(getv $LITTLE/scaling_available_frequencies)"
+    echo "gpu avail  : $(getv $GDEV/available_frequencies)"
+    echo "gpu maxclk : $(getv $GPU/max_gpuclk)"
+    BT=$(getv $BAT/temp); [ -z "$BT" ] && BT=0
+    echo "baterai    : $(getv $BAT/capacity)% suhu $(( BT / 10 ))C $(getv $BAT/status)"
+    echo "thermal0   : $(getv /sys/class/thermal/thermal_zone0/temp)"
+    ;;
 
-    *)
-        echo "ARCANA v7.3"
-        echo "balance"
-        echo "performance"
-        echo "gaming"
-        echo "status"
-        echo "diagnostic"
-        echo "stop"
-        ;;
-
+  *)
+    echo "pakai: profile.sh balance|performance|gaming|status|stop|diagnostic"
+    ;;
 esac
-
-exit 0
