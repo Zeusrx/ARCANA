@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # ============================================
-# ARCANA v6 - OTAK PINTAR
+# ARCANA v6.1 FINAL - OTAK PINTAR
 # pakai: profile.sh balance|performance|gaming|status
 # ============================================
 
@@ -19,7 +19,7 @@ BAT=/sys/class/power_supply/battery
 
 mkdir -p "$DIR"
 
-setv(){ [ -e "$1" ] && echo "$2" > "$1" 2>/dev/null; }
+setv(){ [ -w "$1" ] && { echo "$2" > "$1"; } 2>/dev/null; }
 getv(){ cat "$1" 2>/dev/null; }
 
 pick_gov(){
@@ -114,10 +114,10 @@ maksimal(){
   setv /proc/sys/kernel/sched_min_granularity_ns 750000
   setv /proc/sys/kernel/sched_wakeup_granularity_ns 1000000
   setv /proc/sys/kernel/sched_migration_cost_ns 5000000
-  for q in /sys/block/*/queue; do
+  for q in /sys/block/sd*/queue /sys/block/mmc*/queue; do
+    [ -d "$q" ] || continue
     setv $q/read_ahead_kb 2048
     setv $q/nr_requests 256
-    setv $q/iostats 0
   done
   (fstrim -v /data >> "$LOG" 2>&1) &
 }
@@ -140,7 +140,6 @@ watcher(){
     LIMIT=$(getv "$LIMITF" | tr -dc '0-9'); [ -z "$LIMIT" ] && LIMIT=490
     AGGRO=$(getv "$AGGROF")
 
-    # Kenalin aplikasi depan tiap 2 detik, jangan tiap putaran, berat
     if [ $((PUTARAN % 8)) -eq 0 ]; then
       APP=$(dumpsys window windows 2>/dev/null | grep -m1 'mCurrentFocus' | sed 's/.*u0 //;s#/.*##')
       case "$APP" in
@@ -150,7 +149,6 @@ watcher(){
       esac
     fi
 
-    # Laju suhu per 2 detik, buat nebak nabrak pagar apa enggak
     if [ $((PUTARAN % 8)) -eq 0 ]; then
       [ "$BT_LALU" -gt 0 ] && LAJU=$((BT-BT_LALU))
       BT_LALU=$BT
@@ -185,12 +183,10 @@ watcher(){
         [ -z "$GBUSY" ] && GBUSY=0
         BUTUH=$LOAD; [ "$GBUSY" -gt "$BUTUH" ] && BUTUH=$GBUSY
 
-        # EMA buat tren, lonjakan buat refleks
         EMA=$(( (EMA*3 + BUTUH) / 4 ))
         LONJAK=$((BUTUH-BUTUH_LALU))
         BUTUH_LALU=$BUTUH
 
-        # Target tangga dari kebutuhan
         if   [ "$EMA" -ge 70 ] || [ "$BUTUH" -ge 85 ]; then TARGET=12
         elif [ "$EMA" -ge 55 ] || [ "$BUTUH" -ge 70 ]; then TARGET=11
         elif [ "$EMA" -ge 45 ] || [ "$BUTUH" -ge 60 ]; then TARGET=10
@@ -199,11 +195,9 @@ watcher(){
         elif [ "$EMA" -ge 15 ]; then TARGET=7
         else TARGET=$LANTAI; fi
 
-        # Lonjakan mendadak = geser kamera, langsung puncak
         [ "$LONJAK" -ge 25 ] && TARGET=12
         [ "$GAME" -eq 1 ] && [ "$BUTUH" -ge 50 ] && TARGET=12
 
-        # Nebak suhu: lagi meluncur ke pagar, rem duluan pelan-pelan
         SISA=$((LIMIT-BT))
         if [ "$BT" -ge "$LIMIT" ]; then
           [ "$TARGET" -gt 8 ] && TARGET=8
@@ -213,14 +207,12 @@ watcher(){
           [ "$TARGET" -gt 11 ] && TARGET=11
         fi
 
-        # Baterai sekarat ngerem, kecuali lagi game
         if [ "$BATT" -le 20 ] && [ "$GAME" -eq 0 ]; then
           [ "$TARGET" -gt 8 ] && TARGET=8
         fi
 
         [ "$TARGET" -lt "$LANTAI" ] && TARGET=$LANTAI
 
-        # Naik secepat kilat, turun ditahan
         if [ "$TARGET" -gt "$IDX" ]; then
           IDX=$TARGET; TAHAN_TURUN=0
         elif [ "$TARGET" -lt "$IDX" ]; then
