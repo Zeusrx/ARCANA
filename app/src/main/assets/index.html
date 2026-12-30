@@ -17,7 +17,7 @@ body:before{content:"";position:fixed;inset:0;background:linear-gradient(90deg,r
 .side div svg{display:block;margin:0 auto 2px;width:17px;height:17px;stroke:#bbb;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .side .on{color:#fff;background:linear-gradient(160deg,rgba(255,26,26,.38),rgba(30,0,0,.5));box-shadow:inset 0 0 0 1px rgba(255,26,26,.55)}
 .side .on svg{stroke:#fff}
-.main{flex:1;min-width:0;min-height:0;display:grid;grid-template-columns:200px minmax(0,1fr) 200px;grid-template-rows:auto minmax(0,1fr) auto auto;gap:6px}
+.main{flex:1;min-width:0;min-height:0;display:grid;grid-template-columns:200px minmax(0,1fr) 200px;grid-template-rows:auto minmax(0,1fr) auto auto auto;gap:6px}
 .top{grid-column:1/4;display:flex;align-items:center;gap:10px;min-width:0}
 .brand{font-size:24px;font-weight:900;font-style:italic;letter-spacing:3px;line-height:.9;transform:skewX(-6deg);text-shadow:0 0 16px rgba(255,0,0,.5);flex:none}
 .brand span{color:#ff1a1a}
@@ -81,6 +81,17 @@ body:before{content:"";position:fixed;inset:0;background:linear-gradient(90deg,r
 .play .tri{width:24px;height:24px;border:1.6px solid rgba(255,255,255,.92);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;padding-left:2px;text-shadow:0 2px 4px rgba(0,0,0,.5)}
 .play .txt{font-size:25px;font-weight:900;font-style:italic;letter-spacing:5px;line-height:1;text-shadow:0 2px 5px rgba(0,0,0,.55)}
 .play small{font-size:6.5px;letter-spacing:3.5px;color:#ffd7d7;margin-left:34px}
+.brain{grid-column:1/4;display:grid;grid-template-columns:1.5fr 1fr .8fr 1.6fr;gap:7px}
+.bbox{background:linear-gradient(165deg,rgba(20,20,22,.72),rgba(7,7,8,.68));backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.11);clip-path:polygon(10px 0,100% 0,calc(100% - 10px) 100%,0 100%);padding:5px 14px;min-width:0}
+.bbox h4{font-size:8px;letter-spacing:2px;color:#ff7777;margin-bottom:3px;white-space:nowrap}
+.bbox h4 b{color:#fff;float:right;font-size:10px}
+.seg{display:flex;gap:4px}
+.seg button{flex:1;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:#bbb;font-size:10px;font-weight:800;letter-spacing:.5px;padding:4px 2px;clip-path:polygon(6px 0,100% 0,calc(100% - 6px) 100%,0 100%);white-space:nowrap}
+.seg button.on{background:linear-gradient(100deg,#9c0000,#f01616);color:#fff;border-color:#ff1a1a}
+.bbox input[type=range]{width:100%;accent-color:#ff1a1a;height:14px}
+.kern{display:flex;flex-wrap:wrap;gap:3px 8px;font-size:9px;color:#999;letter-spacing:.5px}
+.kern b{color:#2dff6a;font-weight:800}
+.kern .no{color:#ff4444}
 .toggles{grid-column:1/4;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px}
 .tgl{display:flex;align-items:center;justify-content:space-between;gap:5px;background:linear-gradient(165deg,rgba(20,20,22,.72),rgba(7,7,8,.68));backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.11);clip-path:polygon(10px 0,100% 0,calc(100% - 10px) 100%,0 100%);padding:6px 14px;font-size:11px;font-weight:800;letter-spacing:1px;color:#ccc;white-space:nowrap;overflow:hidden;min-width:0}
 .tgl svg{width:14px;height:14px;stroke:#bbb;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
@@ -163,6 +174,36 @@ button:active,.card:active,.tgl:active,.addCard:active,.appItem:active,#side div
         <small>TAP TO LAUNCH</small>
       </button></div>
     </div>
+    <div class="brain">
+      <div class="bbox">
+        <h4>THERMAL • PAGAR OTAK <b id="limitVal">49,0°</b></h4>
+        <div class="seg" id="thermalSeg">
+          <button data-v="440">ADEM 44</button>
+          <button data-v="470">SEIMBANG 47</button>
+          <button data-v="490">BUAS 49</button>
+        </div>
+        <input type="range" id="limitRange" min="40" max="52" step="0.5" value="49">
+      </div>
+      <div class="bbox">
+        <h4>AGRESIVITAS</h4>
+        <div class="seg" id="aggroSeg">
+          <button data-v="santai">SANTAI</button>
+          <button data-v="normal">NORMAL</button>
+          <button data-v="galak">GALAK</button>
+        </div>
+      </div>
+      <div class="bbox">
+        <h4>SENSOR</h4>
+        <div class="seg" id="sensorSeg">
+          <button data-v="baterai">BATERAI</button>
+          <button data-v="skin">SKIN</button>
+        </div>
+      </div>
+      <div class="bbox">
+        <h4>KERNEL CAPABILITY</h4>
+        <div class="kern" id="kernBox">Nyecan kernel...</div>
+      </div>
+    </div>
     <div class="toggles">
       <div class="tgl" id="cacheBtn"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg>CACHE <span class="sw"></span></div>
       <div class="tgl" id="dndBtn"><svg viewBox="0 0 24 24"><path d="M20 14A8 8 0 1 1 10 4a6.5 6.5 0 0 0 10 10z"/></svg>DND <span class="sw"></span></div>
@@ -178,14 +219,12 @@ button:active,.card:active,.tgl:active,.addCard:active,.appItem:active,#side div
 var SCRIPT="";
 var modes=["balance","performance","gaming"];
 var modeSubs=["COOL AND EFFICIENT","FAST AND STABLE","MAX PERFORMANCE"];
-var govHarusnya={balance:["reflex","walt","schedutil","powersave","conservative"],performance:["reflex","walt","schedutil","performance"],gaming:["reflex","walt","schedutil","performance"]};
-var maxRange={balance:[0,1996800],performance:[1766400,2553600],gaming:[2400000,2476800]};
 var idx=2;
 try{
   var modeSimpanan=parseInt(localStorage.getItem("arcana_mode")||"2");
   if(modeSimpanan>=0&&modeSimpanan<modes.length)idx=modeSimpanan;
 }catch(e){}
-var govNow="-",maxNow=0,chipNow="-",battTempNow="-",battNow="-";
+var govNow="-",maxNow=0,chipNow="-",battTempNow="-",battNow="-",stateNow="";
 var detailTimer=null;
 var detailBaruDibuka=0;
 var hist=[];
@@ -254,16 +293,11 @@ function tampilMode(){
   el("modeName").textContent=modes[idx].toUpperCase();
   el("modeSub").textContent=modeSubs[idx];
 }
-function modeAktif(){
-  var m=modes[idx];
-  if(govHarusnya[m].indexOf(govNow)<0)return false;
-  return maxNow>=maxRange[m][0]&&maxNow<=maxRange[m][1];
-}
 function updateStatus(){
   var m=modes[idx];
   var s=el("status");
-  if(govNow==="-"){s.textContent="● NGECEK MODE...";s.className="";return;}
-  var cocok=modeAktif();
+  if(!stateNow){s.textContent="● NGECEK MODE...";s.className="";return;}
+  var cocok=(stateNow===m);
   s.className=cocok?"ok":"bad";
   s.textContent="● "+m.toUpperCase()+(cocok?" AKTIF":" BELUM AKTIF");
 }
@@ -557,8 +591,78 @@ for(var s=0;s<sideItems.length;s++){
     if(act==="profile")showDetail("PROFILE\nMode: "+modes[idx].toUpperCase()+"\nGovernor: "+govNow+"\nBaterai: "+battNow+"\nSuhu baterai: "+battTempNow+"\nSuhu chip: "+chipNow);
   };
 }
+function segPilih(id,nilai){
+  var btns=el(id).children;
+  for(var i=0;i<btns.length;i++)btns[i].classList.toggle("on",btns[i].getAttribute("data-v")===String(nilai));
+}
+function tulisFile(nama,isi){
+  exec("mkdir -p /sdcard/Arcana; echo "+isi+" > /sdcard/Arcana/"+nama,function(){});
+}
+function setLimit(v){
+  v=parseInt(v);
+  el("limitRange").value=v/10;
+  el("limitVal").textContent=(v/10).toFixed(1).replace(".",",")+"°";
+  segPilih("thermalSeg",v);
+  try{localStorage.setItem("arcana_limit",String(v));}catch(e){}
+  tulisFile("limit.txt",v);
+  log("Pagar otak "+(v/10).toFixed(1)+"°C");
+}
+var thermalBtns=el("thermalSeg").children;
+for(var t=0;t<thermalBtns.length;t++){
+  thermalBtns[t].onclick=function(){setLimit(this.getAttribute("data-v"));};
+}
+el("limitRange").onchange=function(){setLimit(Math.round(this.value*10));};
+el("limitRange").oninput=function(){
+  el("limitVal").textContent=parseFloat(this.value).toFixed(1).replace(".",",")+"°";
+};
+function segFile(id,nama,kunci,def){
+  var nilai=def;
+  try{nilai=localStorage.getItem(kunci)||def;}catch(e){}
+  segPilih(id,nilai);
+  var btns=el(id).children;
+  for(var i=0;i<btns.length;i++){
+    btns[i].onclick=function(){
+      var v=this.getAttribute("data-v");
+      segPilih(id,v);
+      try{localStorage.setItem(kunci,v);}catch(e){}
+      tulisFile(nama,v);
+      log(nama.replace(".txt","").toUpperCase()+": "+v.toUpperCase());
+    };
+  }
+}
+segFile("aggroSeg","agresivitas.txt","arcana_aggro","normal");
+segFile("sensorSeg","sensor.txt","arcana_sensor","baterai");
+try{
+  var limitSimpanan=localStorage.getItem("arcana_limit");
+  setLimit(limitSimpanan?parseInt(limitSimpanan):490);
+}catch(e){setLimit(490);}
+exec([
+  "echo reflex=$(grep -c reflex /sys/devices/system/cpu/cpufreq/policy4/scaling_available_governors 2>/dev/null)",
+  "echo uclamp=$([ -e /dev/cpuset/top-app/uclamp.min ] && echo 1 || echo 0)",
+  "echo gpu=$([ -e /sys/class/kgsl/kgsl-3d0/devfreq/max_freq ] && echo 1 || echo 0)",
+  "echo thermal=$([ -e /sys/class/thermal/thermal_zone0/temp ] && echo 1 || echo 0)",
+  "echo cpuset=$([ -e /dev/cpuset/top-app/cpus ] && echo 1 || echo 0)",
+  "echo bore=$([ -e /proc/sys/kernel/sched_bore ] && echo 1 || echo 0)"
+].join("; "),function(out){
+  var d={};
+  out.trim().split("\n").forEach(function(l){
+    var p=l.indexOf("=");
+    if(p>0)d[l.slice(0,p)]=l.slice(p+1);
+  });
+  function cap(nama,v){
+    return nama+" "+(v==="1"?"<b>ADA</b>":"<b class='no'>TIDAK ADA</b>");
+  }
+  el("kernBox").innerHTML=
+    "<span>"+cap("REFLEX",d.reflex)+"</span>"+
+    "<span>"+cap("UCLAMP",d.uclamp)+"</span>"+
+    "<span>"+cap("GPU DEVFREQ",d.gpu)+"</span>"+
+    "<span>"+cap("THERMAL",d.thermal)+"</span>"+
+    "<span>"+cap("CPUSET",d.cpuset)+"</span>"+
+    "<span>"+cap("SCHED BORE",d.bore)+"</span>";
+});
 function refresh(){
   var cmd=[
+    "echo state=$(cat /sdcard/Arcana/state.txt 2>/dev/null)",
     "echo cpu=$(cat /sys/devices/system/cpu/cpufreq/policy4/scaling_cur_freq 2>/dev/null)",
     "echo cpumax=$(cat /sys/devices/system/cpu/cpufreq/policy4/scaling_max_freq 2>/dev/null)",
     "echo cpustat=$(head -1 /proc/stat)",
@@ -579,6 +683,7 @@ function refresh(){
       var p=l.indexOf("=");
       if(p>0)d[l.slice(0,p)]=l.slice(p+1);
     });
+    if(d.state!==undefined){stateNow=d.state.trim();updateStatus();}
     var cp=0,gp=parseInt(d.gload)||0;
     if(d.cpustat){
       var f=d.cpustat.split(/\s+/).slice(1).map(Number);
@@ -593,7 +698,7 @@ function refresh(){
     el("cpuPct").textContent=cp+"%";
     el("cpuBar").style.width=cp+"%";
     if(d.cpu)el("cpuVal").textContent=(d.cpu/1000000).toFixed(2)+" GHz";
-    if(d.cpumax){maxNow=parseInt(d.cpumax)||0;updateStatus();}
+    if(d.cpumax)maxNow=parseInt(d.cpumax)||0;
     el("gpuPct").textContent=gp+"%";
     el("topLoad").textContent=gp+"%";
     el("gpuBar").style.width=gp+"%";
@@ -603,7 +708,7 @@ function refresh(){
     hist.push(smooth);
     if(hist.length>40)hist.shift();
     gambarGraph();
-    if(d.gov){govNow=d.gov;el("gov").textContent=d.gov;updateStatus();}
+    if(d.gov){govNow=d.gov;el("gov").textContent=d.gov;}
     if(d.batt){battNow=d.batt+"%";el("batt").textContent=battNow;}
     if(d.tbatt){var tb=d.tbatt/10;battTempNow=tb.toFixed(1)+"°C";el("tbatt").textContent=battTempNow;el("tbattTop").textContent=battTempNow;}
     if(d.tchip){var t=d.tchip>1000?d.tchip/1000:d.tchip*1;chipNow=t.toFixed(1)+"°C";el("tchip").textContent=chipNow;el("tempBar").style.width=Math.min(100,Math.round(t))+"%";}
