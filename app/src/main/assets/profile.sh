@@ -124,7 +124,8 @@ watcher(){
         else LOAD=50; fi
         CPU_LALU=$TOTAL; IDLE_LALU=$IDLE
 
-        GBUSY=$(getv $GPU/gpu_busy_percentage); [ -z "$GBUSY" ] && GBUSY=0
+        GBUSY=$(getv $GPU/gpu_busy_percentage | tr -dc '0-9')
+        [ -z "$GBUSY" ] && GBUSY=0
         BUTUH=$LOAD; [ "$GBUSY" -gt "$BUTUH" ] && BUTUH=$GBUSY
 
         if   [ "$BUTUH" -ge 75 ] && [ $IDX -lt 12 ]; then IDX=$((IDX+2)); TURUN=0
