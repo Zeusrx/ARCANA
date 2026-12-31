@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # ============================================
-# ARCANA v6.1 FINAL - OTAK PINTAR
+# ARCANA v6.3 FINAL - OTAK PINTAR + BANDWIDTH
 # pakai: profile.sh balance|performance|gaming|status
 # ============================================
 
@@ -16,6 +16,7 @@ BIG=/sys/devices/system/cpu/cpu4/cpufreq
 GPU=/sys/class/kgsl/kgsl-3d0
 GDEV=$GPU/devfreq
 BAT=/sys/class/power_supply/battery
+DF=/sys/class/devfreq
 
 mkdir -p "$DIR"
 
@@ -37,6 +38,8 @@ detail(){
   echo "CPU little: $(getv $LITTLE/scaling_min_freq) - $(getv $LITTLE/scaling_max_freq)"
   echo "Governor: $(getv $BIG/scaling_governor)"
   echo "GPU: $(getv $GDEV/min_freq) - $(getv $GDEV/max_freq) ($(getv $GDEV/governor))"
+  echo "L3 big: $(getv $DF/soc:qcom,l3-cpu4/cur_freq) / $(getv $DF/soc:qcom,l3-cpu4/max_freq)"
+  echo "GPUBW : $(getv $DF/soc:qcom,gpubw/cur_freq) / $(getv $DF/soc:qcom,gpubw/max_freq)"
   echo "Mode $(echo $1 | tr a-z A-Z) aktif"
 }
 
@@ -94,7 +97,40 @@ tune(){
   setv /dev/cpuset/system-background/uclamp.max $BGMAX
 }
 
+# Jalan tol memori: ini biang geser layar patah
+bus_cepat(){
+  for d in soc:qcom,cpubw soc:qcom,gpubw soc:qcom,llccbw \
+           soc:qcom,l3-cpu4 soc:qcom,l3-cpu0 \
+           soc:qcom,memlat-cpu4 soc:qcom,memlat-cpu0 \
+           soc:qcom,mincpubw; do
+    [ -d "$DF/$d" ] || continue
+    MAX=$(getv $DF/$d/max_freq)
+    setv $DF/$d/governor performance
+    [ -n "$MAX" ] && setv $DF/$d/min_freq $MAX
+  done
+}
+
+bus_santai(){
+  setv $DF/soc:qcom,cpubw/min_freq 8132
+  setv $DF/soc:qcom,cpubw/governor bw_hwmon
+  setv $DF/soc:qcom,gpubw/min_freq 0
+  setv $DF/soc:qcom,gpubw/governor bw_vbif
+  setv $DF/soc:qcom,llccbw/min_freq 762
+  setv $DF/soc:qcom,llccbw/governor bw_hwmon
+  setv $DF/soc:qcom,l3-cpu4/min_freq 300000000
+  setv $DF/soc:qcom,l3-cpu4/governor mem_latency
+  setv $DF/soc:qcom,l3-cpu0/min_freq 300000000
+  setv $DF/soc:qcom,l3-cpu0/governor mem_latency
+  setv $DF/soc:qcom,memlat-cpu4/min_freq 762
+  setv $DF/soc:qcom,memlat-cpu4/governor mem_latency
+  setv $DF/soc:qcom,memlat-cpu0/min_freq 762
+  setv $DF/soc:qcom,memlat-cpu0/governor mem_latency
+  setv $DF/soc:qcom,mincpubw/min_freq 762
+  setv $DF/soc:qcom,mincpubw/governor compute
+}
+
 maksimal(){
+  bus_cepat
   setv $GPU/force_clk_on 1
   setv $GPU/force_bus_on 1
   setv $GPU/force_rail_on 1
@@ -140,7 +176,7 @@ watcher(){
     LIMIT=$(getv "$LIMITF" | tr -dc '0-9'); [ -z "$LIMIT" ] && LIMIT=490
     AGGRO=$(getv "$AGGROF")
 
-    if [ $((PUTARAN % 8)) -eq 0 ]; then
+    if [ $((PUTARAN % 20)) -eq 0 ]; then
       APP=$(dumpsys window windows 2>/dev/null | grep -m1 'mCurrentFocus' | sed 's/.*u0 //;s#/.*##')
       case "$APP" in
         com.tencent.ig|com.pubg*|com.mobile.legends|com.dts.freefire*|com.miHoYo*|com.HoYoverse*|com.activision*|com.roblox*|com.proximabeta*|com.kurogame*|com.netease*)
@@ -149,7 +185,7 @@ watcher(){
       esac
     fi
 
-    if [ $((PUTARAN % 8)) -eq 0 ]; then
+    if [ $((PUTARAN % 20)) -eq 0 ]; then
       [ "$BT_LALU" -gt 0 ] && LAJU=$((BT-BT_LALU))
       BT_LALU=$BT
     fi
@@ -163,13 +199,13 @@ watcher(){
         ;;
       performance)
         case "$AGGRO" in
-          santai) LANTAI=5; TAHAN=8;  BIG_MIN=1766400; GPU_MIN=430000000 ;;
-          galak)  LANTAI=9; TAHAN=40; BIG_MIN=2208000; GPU_MIN=596000000 ;;
-          *)      LANTAI=7; TAHAN=20; BIG_MIN=1996800; GPU_MIN=520000000 ;;
+          santai) LANTAI=5; TAHAN=20;  BIG_MIN=1766400; GPU_MIN=430000000 ;;
+          galak)  LANTAI=9; TAHAN=100; BIG_MIN=2208000; GPU_MIN=596000000 ;;
+          *)      LANTAI=7; TAHAN=50;  BIG_MIN=1996800; GPU_MIN=520000000 ;;
         esac
-        [ "$GAME" -eq 1 ] && [ "$LANTAI" -lt 9 ] && LANTAI=9
-        [ "$GAME" -eq 1 ] && BIG_MIN=2208000
-        [ "$GAME" -eq 1 ] && GPU_MIN=596000000
+        if [ "$GAME" -eq 1 ]; then
+          LANTAI=11; BIG_MIN=2553600; GPU_MIN=670000000
+        fi
 
         set -- $(awk '/^cpu[4-7] /{t+=$2+$3+$4+$5+$6+$7+$8; i+=$5} END{print t, i}' /proc/stat)
         TOTAL=$1; IDLE=$2
@@ -195,12 +231,12 @@ watcher(){
         elif [ "$EMA" -ge 15 ]; then TARGET=7
         else TARGET=$LANTAI; fi
 
-        [ "$LONJAK" -ge 25 ] && TARGET=12
-        [ "$GAME" -eq 1 ] && [ "$BUTUH" -ge 50 ] && TARGET=12
+        [ "$LONJAK" -ge 20 ] && TARGET=12
+        [ "$GAME" -eq 1 ] && [ "$BUTUH" -ge 40 ] && TARGET=12
 
         SISA=$((LIMIT-BT))
         if [ "$BT" -ge "$LIMIT" ]; then
-          [ "$TARGET" -gt 8 ] && TARGET=8
+          [ "$TARGET" -gt 9 ] && TARGET=9
         elif [ "$SISA" -le 15 ] && [ "$LAJU" -ge 3 ]; then
           [ "$TARGET" -gt 10 ] && TARGET=10
         elif [ "$SISA" -le 30 ] && [ "$LAJU" -ge 5 ]; then
@@ -212,6 +248,7 @@ watcher(){
         fi
 
         [ "$TARGET" -lt "$LANTAI" ] && TARGET=$LANTAI
+        [ "$BT" -ge "$LIMIT" ] && [ "$TARGET" -gt 9 ] && TARGET=9
 
         if [ "$TARGET" -gt "$IDX" ]; then
           IDX=$TARGET; TAHAN_TURUN=0
@@ -227,7 +264,7 @@ watcher(){
         GIDX=$(( (IDX+1)/2 )); [ $GIDX -gt 7 ] && GIDX=7; [ $GIDX -lt 1 ] && GIDX=1
         BIG_MAX=$(ambil_step "$BIG_STEPS" $IDX)
         [ "$BIG_MIN" -gt "$BIG_MAX" ] && BIG_MIN=$BIG_MAX
-        LIT_MIN=1113600; LIT_MAX=1766400
+        LIT_MIN=1411200; LIT_MAX=1766400
         GPU_MAX=$(ambil_step "$GPU_STEPS" $GIDX)
         [ "$GPU_MIN" -gt "$GPU_MAX" ] && GPU_MIN=$GPU_MAX
         CPU_GOV=$GOV; GPU_GOV=performance; SWAP=10; BOOST=1
@@ -251,10 +288,10 @@ watcher(){
     [ "$(getv /proc/sys/vm/swappiness)" != "$SWAP" ] && setv /proc/sys/vm/swappiness $SWAP
     [ "$(getv /proc/sys/kernel/sched_boost)" != "$BOOST" ] && setv /proc/sys/kernel/sched_boost $BOOST
 
-    if [ $((PUTARAN % 4)) -eq 0 ]; then
-      echo "$(date +%H:%M:%S) $STATE bt=$BT laju=$LAJU load=$LOAD gbusy=$GBUSY ema=$EMA idx=$IDX game=$GAME app=$APP cpu=$(getv $BIG/scaling_cur_freq) max=$(getv $BIG/scaling_max_freq) gpu=$(getv $GPU/gpuclk)" >> "$LOG"
+    if [ $((PUTARAN % 10)) -eq 0 ]; then
+      echo "$(date +%H:%M:%S) $STATE bt=$BT laju=$LAJU load=$LOAD gbusy=$GBUSY ema=$EMA idx=$IDX game=$GAME app=$APP cpu=$(getv $BIG/scaling_cur_freq) max=$(getv $BIG/scaling_max_freq) gpu=$(getv $GPU/gpuclk) l3=$(getv $DF/soc:qcom,l3-cpu4/cur_freq)" >> "$LOG"
     fi
-    sleep 0.25
+    sleep 0.1
   done
 }
 
@@ -276,7 +313,7 @@ common(){
 
 case "$1" in
   balance)
-    stop_watcher; GOV=$(pick_gov)
+    stop_watcher; GOV=$(pick_gov); bus_santai
     setv /dev/cpuset/top-app/cpus 0-7
     setv /dev/cpuset/foreground/cpus 0-7
     setv /dev/cpuset/background/cpus 0-3
@@ -300,7 +337,7 @@ case "$1" in
     setv $BIG/scaling_governor $GOV
     setv $LITTLE/scaling_governor $GOV
     setv $GDEV/governor performance
-    set_freq 1996800 2803200 1113600 1766400 520000000 710000000
+    set_freq 2208000 2803200 1411200 1766400 596000000 710000000
     tune performance
     echo "performance" > "$STATEF"
     start_watcher; detail performance
